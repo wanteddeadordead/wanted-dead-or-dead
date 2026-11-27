@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - The Nearby window has a size button beside its tabs (click it for the slider), and Shift + mouse wheel over the window changes its size in 5% steps; Settings, Nearby window shows the same size. The wheel does nothing in a fight; a size set with the button then applies when it ends.
+- While a developer's answer to your report is unread, the Website & app tab shows a count beside its name, as the Settings menu entry already did.
 
 ## [1.32.0] - 2026-11-27
 

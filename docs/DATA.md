@@ -145,7 +145,7 @@ earned: `hkSplit[guid] = { world, bg, since }` (kills outside battlegrounds and 
 counting began on that character, server seconds). Each rise of today's count (`GetPVPSessionStats`, on
 `PLAYER_PVP_KILLS_CHANGED`) goes to `bg` in a battleground or arena or within a minute of leaving one, else to `world`.
 Nothing is counted for 30 seconds after a loading screen (until its timer has read the count again), from a count that
-was unreadable, from a rise of more than 25 at once, or from a first rise of more than 3 after a loading screen, an
+was unreadable, from a rise of more than 25 at once, or from a first rise of more than 1 after a loading screen, an
 unreadable count or a daily reset. The minute after a battleground runs from the end of the loading screen out of it. Kills before `since` or not seen are in neither: the lifetime count less both. Never reset. A new
 top-level table: no migration.
 

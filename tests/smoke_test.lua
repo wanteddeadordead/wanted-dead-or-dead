@@ -9831,11 +9831,12 @@ end)()
 	-- Battlegrounds and arenas
 	Load("pvp")
 	Settle()
+	Kill()
 	Kill(2)
 	kind = "arena"
 	Kill()
 	local w2, b2 = Split()
-	check(w2 == w1 and b2 == b1 + 3, "kills in a battleground or an arena count in battlegrounds")
+	check(w2 == w1 and b2 == b1 + 4, "kills in a battleground or an arena count in battlegrounds")
 	-- Leaving: a kill credited late is not the world's, and a minute later the world counts again
 	Load("none")
 	Kill()
@@ -9873,8 +9874,9 @@ end)()
 	check(Split() == w4 + 1, "a count that drops and comes back adds nothing")
 	hkCount = 0
 	Fire("PLAYER_PVP_KILLS_CHANGED", "player")
-	hkCount = 2
+	hkCount = 1
 	Fire("PLAYER_PVP_KILLS_CHANGED", "player")
+	Kill()
 	check(Split() == w4 + 3, "after the daily reset the kills since it count")
 	-- A jump no fight explains; 25 at once is a fight's kills, 26 a count the client held back
 	Kill(100)
@@ -9892,17 +9894,25 @@ end)()
 	Load("none")
 	Settle()
 	GetPVPSessionStats = realSession
-	Kill(10)
-	check(Split() == w4 + 29, "the first rise after a loading screen counts nothing when it is more than a few kills")
+	Kill() -- the count the client held back (1) and this kill: 0 then 2
+	check(Split() == w4 + 29, "a rise of 2 from a held-back 0 after a loading screen counts nothing")
 	Kill()
 	check(Split() == w4 + 30, "and the next kill counts")
+	-- A real 0 (a new day) after a loading screen: the first kill counts
+	hkCount = 0
+	Fire("PLAYER_PVP_KILLS_CHANGED", "player")
+	Fire("PLAYER_PVP_KILLS_CHANGED", "player")
+	Load("none")
+	Settle()
+	Kill()
+	check(Split() == w4 + 31, "0 then 1 after a loading screen counts")
 	-- Logging in inside a battleground, and the daily reset there
 	kind = "pvp"
 	Fire("PLAYER_ENTERING_WORLD", true, false)
 	Settle()
 	Kill()
 	local w5, b5 = Split()
-	check(w5 == w4 + 30 and b5 == b4 + 1, "a kill after logging in inside a battleground counts there")
+	check(w5 == w4 + 31 and b5 == b4 + 1, "a kill after logging in inside a battleground counts there")
 	hkCount = 0
 	Fire("PLAYER_PVP_KILLS_CHANGED", "player")
 	hkCount = 1
@@ -9931,6 +9941,11 @@ end)()
 	check(Split("Player-1-ALT") == 1 and Split() == w5 + 1, "each character counts its own kills")
 	ns:RunCommand("hksplit", "")
 	check(printed[#printed]:find("1 in the world, 0 in battlegrounds and arenas", 1, true), "/wanted hksplit says the character's numbers: "..tostring(printed[#printed]))
+	check(printed[#printed - 1]:find(hkCount.." read; counting.", 1, true), "and today's count as read: "..tostring(printed[#printed - 1]))
+	Fire("PLAYER_ENTERING_WORLD", false, false)
+	ns:RunCommand("hksplit", "")
+	check(printed[#printed - 1]:find("counting starts in a few seconds", 1, true), "and that counting waits after a loading screen")
+	Settle()
 	UnitGUID, C_MajorFactions, IsInInstance = realGUID, realFactions, realInstance
 	ns.db.hkSplit["Player-1-ALT"], ns.db.myPvp = nil, {}
 	Load("none")

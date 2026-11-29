@@ -9927,19 +9927,33 @@ end)()
 	Settle()
 	Kill()
 	check(Split() == w5 and select(2, Split()) == b5 + 2, "a late credit after a long loading screen out of a battleground counts there")
+	-- The client already says the world as the loading screen out of a battleground starts: where the last loading screen
+	-- brought us still says it was left from one
+	clock = clock + 120
+	Load("pvp")
+	Settle()
+	local w6, b6 = Split()
+	kind = "none"
+	Fire("PLAYER_LEAVING_WORLD")
+	clock = clock + 45
+	Fire("PLAYER_ENTERING_WORLD", false, false)
+	Settle()
+	Kill()
+	check(Split() == w6 and select(2, Split()) == b6 + 1, "a late credit counts in battlegrounds though the world was said before the loading screen")
+	clock = clock + 120
 	clock = clock + 120
 	-- The app's copy: myPvp carries the split
 	C_MajorFactions = { GetMajorFactionProgressionInfo = function() return { renownLevel = 1, renownReputationEarned = 0, renownLevelThreshold = 900 } end,
 		GetTotalReputationForRenownLevel = function() return 750 end }
 	Kill()
 	local mine = ns.db.myPvp[me]
-	check(mine and mine.world == w5 + 1 and mine.bg == b5 + 2 and mine.since == ns.db.hkSplit[me].since, "a counted kill updates the app's copy of our numbers")
+	check(mine and mine.world == w6 + 1 and mine.bg == b6 + 1 and mine.since == ns.db.hkSplit[me].since, "a counted kill updates the app's copy of our numbers")
 	-- Another character keeps its own split, from its own start
 	UnitGUID = function(unit) if unit == "player" then return "Player-1-ALT" end return realGUID(unit) end
 	Fire("PLAYER_ENTERING_WORLD", true, false)
 	Settle()
 	Kill()
-	check(Split("Player-1-ALT") == 1 and Split() == w5 + 1, "each character counts its own kills")
+	check(Split("Player-1-ALT") == 1 and Split() == w6 + 1, "each character counts its own kills")
 	ns:RunCommand("hksplit", "")
 	check(printed[#printed]:find("1 in the world, 0 in battlegrounds and arenas", 1, true), "/wanted hksplit says the character's numbers: "..tostring(printed[#printed]))
 	check(printed[#printed - 1]:find(hkCount.." read; counting.", 1, true), "and today's count as read: "..tostring(printed[#printed - 1]))

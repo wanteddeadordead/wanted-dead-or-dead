@@ -73,10 +73,12 @@ function BlizzRank:OnEnable()
 			if private.split.leftMatch then
 				private.split.matchAt, private.split.leftMatch = GetTime(), false
 			end
+			-- Where this loading screen brought us, for the next one: the client may already say the world when that one starts
+			private.split.inMatch = Wanted:InPvPMatch()
 			private.Settle()
 		else
 			if event == "PLAYER_LEAVING_WORLD" then
-				private.split.leftMatch = Wanted:InPvPMatch()
+				private.split.leftMatch = private.split.inMatch or Wanted:InPvPMatch()
 			end
 			private.NoteMatch()
 		end
@@ -94,9 +96,11 @@ end
 
 -- last: today's count as last counted; low: a lower reading since (a daily reset, or a glitch the next reading
 -- shows); fresh: the next rise is the first since a new start (SPLIT_MAX_FIRST); matchAt: when we were last seen in a
--- battleground or arena; leftMatch: the last loading screen was left from one; settled: SPLIT_SETTLE has passed since
+-- battleground or arena; inMatch: we were in one since the last loading screen ended (read at PLAYER_ENTERING_WORLD and
+-- while there, so leaving doesn't rest on what the client says as the next loading screen starts); leftMatch: the last
+-- loading screen was left from one; settled: SPLIT_SETTLE has passed since
 -- the last loading screen; gen: which loading screen the settle timer is for
-private.split = { last = nil, low = nil, fresh = true, matchAt = nil, leftMatch = false, settled = false, gen = 0 }
+private.split = { last = nil, low = nil, fresh = true, matchAt = nil, inMatch = false, leftMatch = false, settled = false, gen = 0 }
 
 ---A loading screen: nothing is credited until SPLIT_SETTLE has passed and the count has been read again.
 function private.Settle()
@@ -115,7 +119,7 @@ end
 ---Notes the time while in a battleground or arena.
 function private.NoteMatch()
 	if Wanted:InPvPMatch() then
-		private.split.matchAt = GetTime()
+		private.split.matchAt, private.split.inMatch = GetTime(), true
 	end
 end
 

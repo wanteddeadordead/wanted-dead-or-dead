@@ -21208,6 +21208,24 @@ print("wanted smoke: report answers checks pass")
 	check(warns[#warns] == "YOUR BOUNTY WAS CLAIMED / Guild Slayer killed a member of <Games Gone>. Confirm or dispute it in Your bounties.", "a guild bounty's banner: "..tostring(warns[#warns]))
 	check(Printed("Guild Slayer claims your 2g bounty on <Games Gone>."), "and its chat line")
 
+	-- A guild claim with no death record held for it is listed as unverified, with no banner; one for another guild isn't listed
+	ClearWaiting()
+	clock = clock + 700
+	count = #warns
+	local _, gu = Claimed("Guild Lone", "<Games Gone Two>", 20000, { guild = "Games Gone Two", unwitnessed = true })
+	Drain()
+	local gitem
+	for _, item in ipairs(Waiting()) do if item.claim == gu then gitem = item end end
+	check(#warns == count and gitem and gitem.unverified, "a guild claim with no death record: listed as unverified, no banner")
+	ClearWaiting()
+	local _, gother = Claimed("Guild Other", "<Games Gone Three>", 20000, { guild = "Games Gone Three", unwitnessed = true })
+	gother.data.victimGuild = "Another Guild"
+	Drain()
+	local listedOther = false
+	for _, item in ipairs(Waiting()) do if item.claim == gother then listedOther = true end end
+	check(not listedOther, "a claim for another guild is not listed")
+	ClearWaiting()
+
 	-- At most three banners in ten minutes: the rest are dropped
 	clock = clock + 700
 	Drain()

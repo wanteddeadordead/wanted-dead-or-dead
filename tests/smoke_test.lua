@@ -21208,6 +21208,20 @@ print("wanted smoke: report answers checks pass")
 	check(#warns == count + 1 and warns[#warns]:find("Honest Hunter killed Hidden Target", 1, true), "and gets the banner: "..tostring(warns[#warns]))
 	ClearWaiting()
 	count = #warns
+	-- Many claims on one guild bounty: the work stays small (no walk of the deaths for every claim)
+	clock = clock + 700
+	local mb = ns.Bounties:PostGuild("Mass Guild", "Alliance", 20000)
+	clock = clock + 100
+	for i = 1, 120 do
+		Relay("Mass Hunter "..i, 1, "claim", { bounty = mb.id, kill = "Mass Hunter "..i..":k1", victim = "Player-8-MASS"..i, victimName = "Mass "..i, victimGuild = "Mass Guild", deathId = "rem-mass"..i, killT = clock - 50 }, clock)
+	end
+	local deathWalks, realIterator = 0, ns.Store.Iterator
+	ns.Store.Iterator = function(self, kind) if kind == "death" then deathWalks = deathWalks + 1 end return realIterator(self, kind) end
+	Drain()
+	ns.Store.Iterator = realIterator
+	check(deathWalks <= 70, "many claims on one guild bounty: few death walks, got "..deathWalks)
+	ClearWaiting()
+	count = #warns
 	-- An unwitnessed claim on the target is listed, labelled unverified, and still no banner
 	local ub, uc = Claimed("Lone Hunter", "Lone Target", 50000, { unwitnessed = true })
 	Drain()
@@ -21519,6 +21533,27 @@ print("wanted smoke: report answers checks pass")
 	local copper
 	MoneyInputFrame_SetCopper = function(_, c) copper = c end
 	check(ns.Payments:Prefill(rc) and copper == 100000, "the mail fills in the amount at the kill: "..tostring(copper))
+	-- The Review box names an honest claim while a forged one wins the bounty: the button opens Your bounties
+	ClearWaiting()
+	clock = clock + 700
+	local rb2 = ns.Bounties:Post("Player-8-REVT", "Review Target", 50000)
+	clock = clock + 100
+	ns.Store:Merge(Sealed({ kind = "death", id = "Witness RevF:1", origin = "Witness RevF", seq = 1, prev = "0", t = clock - 90, data = { victim = "Player-8-REVX", deathId = "rev-f" } }), "Witness RevF")
+	Relay("Rev Forger", 1, "claim", { bounty = rb2.id, kill = "Rev Forger:k1", victim = "Player-8-REVX", victimName = "Other", deathId = "rev-f", killT = clock - 90 }, clock)
+	ns.Store:Merge(Sealed({ kind = "death", id = "Witness RevH:1", origin = "Witness RevH", seq = 1, prev = "0", t = clock - 50, data = { victim = "Player-8-REVT", deathId = "rev-h" } }), "Witness RevH")
+	local revH = Relay("Rev Honest", 1, "claim", { bounty = rb2.id, kill = "Rev Honest:k1", victim = "Player-8-REVT", victimName = "Review Target", deathId = "rev-h", killT = clock - 50 }, clock)
+	Drain()
+	lastDialog = nil
+	Fire("MAIL_SHOW")
+	Drain()
+	check(lastDialog and lastDialog.text:find("Rev Honest claims your 5g bounty on Review Target", 1, true), "the review box names the honest claim: "..tostring(lastDialog and lastDialog.text))
+	local shown, realShow = {}, ns.UI.Show
+	ns.UI.Show = function(self, key) shown[#shown + 1] = key return realShow(self, key) end
+	ConfirmDialog()
+	ns.UI.Show = realShow
+	check(lastDialog == nil and shown[#shown] == "mine", "Review opens Your bounties when another claim wins the row")
+	Fire("MAIL_CLOSED")
+	ClearWaiting()
 	-- A box left up after the payment went another way fills in nothing
 	ClearWaiting()
 	local _, cs = Claimed("Stale Payee", "Stale Target", 5000)

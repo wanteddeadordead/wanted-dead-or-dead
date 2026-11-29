@@ -528,6 +528,9 @@ function private.AskToReview(item)
 			local info = Wanted.Model:GetBountyInfo(item.bounty)
 			if info.claim and info.claim.id == item.claim.id and info.mine then
 				Wanted.Rows:DoAction("confirm", info, private.OfferNextPayment)
+			else
+				-- Another claim wins the bounty on its row: the poster sees it there, and can dispute it
+				Wanted.UI:Show("mine")
 			end
 		end,
 		onCancel = private.NotNow,

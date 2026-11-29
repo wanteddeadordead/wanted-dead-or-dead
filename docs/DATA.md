@@ -136,7 +136,17 @@ at most 5,000 kept. The Wanted app sends them to wanteddeadordead.com.
 `WantedDB.myPvp` (from 1.10.0) is each of the account's characters' own PvP numbers: `myPvp[guid] = { n, f, rank,
 points, honor, hk, season, t }` (Blizzard rank, the season's rank points, Honor Points, lifetime honorable kills, the
 season). Written at login and when the rank, honor or bags change. The Wanted app sends them for the Blizzard PvP
-boards; the site takes them only for the account's own characters.
+boards; the site takes them only for the account's own characters. From 1.33.0 an entry also carries `world`, `bg` and
+`since`, copied from `hkSplit` (left out before Wanted has read the count on that character). Optional fields: no
+migration, and an older app or site ignores them.
+
+`WantedDB.hkSplit` (from 1.33.0) is each of the account's characters' honorable kills split by where Wanted saw them
+earned: `hkSplit[guid] = { world, bg, since }` (kills outside battlegrounds and arenas, kills in them, and when
+counting began on that character, server seconds). Each rise of today's count (`GetPVPSessionStats`, on
+`PLAYER_PVP_KILLS_CHANGED`) goes to `bg` in a battleground or arena or within a minute of leaving one, else to `world`.
+Nothing is counted for 30 seconds after a loading screen, from a count that was unreadable, or from a rise of more than
+25 at once. Kills before `since` or not seen are in neither: the lifetime count less both. Never reset. A new
+top-level table: no migration.
 
 `WantedDB.duels` (from 1.20.0) is the duels the account's characters fought (`Duels.lua`), oldest first, at most 500
 (the oldest dropped). A new top-level table: no migration. Each is plain values:

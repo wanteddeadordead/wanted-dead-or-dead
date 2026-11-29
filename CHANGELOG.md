@@ -7,6 +7,7 @@
 - At a mailbox you get one box a visit when you owe a hunter: Fill in the mail fills in the recipient, subject and amount, and you press Send. After it sends, the next payment you owe is offered. When only a claim waits, the box offers to review it and goes on to the payment once you confirm. Not now ends the mailbox boxes until your next login. There is no setting for these reminders: they stop when you confirm and pay, or dispute.
 - The hunter's claim tooltip says the poster is reminded at login and at mailboxes, and shows when the poster was last active, if you hold a record of theirs.
 - The Confirm box, its message and the Pay message name the amount owed at the kill, not the bounty's current amount with later raises. The Overdue hint no longer says "Confirmed" for a claim that wasn't: it says it is still unpaid 2 days after the claim.
+- Wanted now counts each character's honorable kills by where you earned them: in the world, or in battlegrounds and arenas. It counts from the day you install this version; kills from before, or made without Wanted running, are in neither. /wanted hksplit shows your numbers. The Wanted app sends them to wanteddeadordead.com for its World HKs ladder (needs a Wanted app that reads them).
 
 ## [1.32.1] - 2026-11-28
 

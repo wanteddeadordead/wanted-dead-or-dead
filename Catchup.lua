@@ -287,6 +287,12 @@ function private.AskSoon(delay)
 	end)
 end
 
+---Whether a bounty request from Discord waits to be asked on this character (the login reminder queues behind it).
+---@return boolean
+function Catchup:HasRequest()
+	return private.NextRequest() ~= nil
+end
+
 ---The oldest request waiting for this character, not yet answered or expired.
 function private.NextRequest()
 	local me, now = UnitGUID("player"), GetServerTime()

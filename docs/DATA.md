@@ -372,6 +372,14 @@ Each is asked once, on its own character, out of a fight and out of instances, a
 made the record), `"discarded"`, or `"refused"` with the addon's reason. The app sends the answers to the website; they're
 kept a week, and a request that expired without an answer is dropped silently. No layout change: both are new keys.
 
+`WantedDB.reminders` (from 1.33.0) is `{ [character] = { askedAt, announced } }`, keyed by the character's record origin
+(`Store:GetOrigin()`): `askedAt` is the server time the login box (Your bounties need you) was last shown, so it comes
+at most once every six hours; `announced[claimId] = true` is each claim on one of the character's bounties the banner
+and chat line already told of, so a /reload or a second signature check doesn't tell again. A claim is dropped from it
+once it is decided (confirmed or disputed), paid, gone, or no longer on one of the character's bounties
+(`Bounties:PruneReminders`, at the login box). Made when missing; a malformed entry is mended on the next read
+(`Bounties:GetReminderState`). No layout change: a new key.
+
 Challenges (from 1.5.0): the app's catch-up can carry `challenges = { t, day, dayEnds, weekEnds, hot, daily, weekly,
 allThreeBonus, me, ranks }`, worked out by wanteddeadordead.com: today's hot zones, the daily and weekly challenges, the
 app's own characters' progress, streak, rank and points (`me`, by GUID), and the challenge ranks of other players

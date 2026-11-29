@@ -9061,9 +9061,10 @@ end)()
 	local row = CreateFrame("Button", nil, UIParent)
 	ns.Rows:Create(row)
 	ns.Rows:UpdateClaim(row, { amount = 5000, targetName = "Sneaky Pete", bounty = { data = {} }, poster = "Kaelen", t = clock - 60, label = "Witnessed", color = C.amber })
-	check(row.seen._text == "" and row.tooltipTitle == "Witnessed" and row.tooltipText == "Another player saw it. Waiting for the poster.", "a claim row explains its state on hover, not on the row")
+	local witnessedHint = "Another player saw it. Waiting for the poster to confirm; Wanted reminds them when they log in."
+	check(row.seen._text == "" and row.tooltipTitle == "Witnessed" and row.tooltipText:sub(1, #witnessedHint) == witnessedHint, "a claim row explains its state on hover, not on the row")
 	row._scripts.OnEnter(row)
-	check(_G.WantedTooltip:IsShown() and _G.WantedTooltip.body._text == "Another player saw it. Waiting for the poster.", "in our tooltip")
+	check(_G.WantedTooltip:IsShown() and _G.WantedTooltip.body._text:sub(1, #witnessedHint) == witnessedHint, "in our tooltip")
 	row._scripts.OnLeave(row)
 	-- The death page's address: how to copy it is on the box
 	local realURL = ns.Bounties.DeathPageURL
@@ -21083,6 +21084,360 @@ end)()
 	db.reportsRead, db.reportsTold = savedRead, savedTold
 end)()
 print("wanted smoke: report answers checks pass")
+-- Reminders for a poster (Bounties.lua, Payments.lua, Rows.lua): the banner when a claim arrives on your bounty, the
+-- login box, the mailbox box, and what the hunter's claim row says about it
+;(function()
+	local me = ns.Store:GetOrigin()
+	local W = ns.Widgets
+	local DAY = 86400
+	local warns, sounds = {}, {}
+	local origWarn, origSound = ns.Alerts.Warn, ns.Alerts.Sound
+	ns.Alerts.Warn = function(self, title, sub, color) warns[#warns + 1] = title.." / "..tostring(sub) return origWarn(self, title, sub, color) end
+	ns.Alerts.Sound = function(self, kind) sounds[#sounds + 1] = kind return origSound(self, kind) end
+	-- Nothing else is up unless a test says so
+	local dialogUp = false
+	local realDialogShown, realWhatsNew, realTour, realHasRequest = W.IsDialogShown, ns.WhatsNew.IsShown, ns.Tour.IsShown, ns.Catchup.HasRequest
+	W.IsDialogShown = function() return dialogUp end
+	ns.WhatsNew.IsShown = function() return false end
+	ns.Tour.IsShown = function() return false end
+	local requestWaits = false
+	ns.Catchup.HasRequest = function() return requestWaits end
+	local function Relay(origin, seq, kind, data, t)
+		local before = ns.Store:Get(origin..":"..(seq - 1))
+		ns.Store:MergeRelayed(Sealed({ kind = kind, id = origin..":"..seq, origin = origin, seq = seq, prev = before and before.hash or "0", t = t, data = data }))
+		return ns.Store:Get(origin..":"..seq)
+	end
+	local function Printed(text)
+		for i = #printed, math.max(1, #printed - 8), -1 do if printed[i]:find(text, 1, true) then return true end end
+	end
+	local function Drain() for _ = 1, 20 do RunTimers() end end
+	local guids = 0
+	-- A bounty of ours on a new target, claimed by a hunter's kill a minute later: returns bounty, claim
+	local seqs = {}
+	local function Claimed(hunter, targetName, amount, opts)
+		opts = opts or {}
+		guids = guids + 1
+		local bounty
+		if opts.guild then
+			bounty = ns.Bounties:PostGuild(opts.guild, "Alliance", amount)
+		else
+			bounty = ns.Bounties:Post("Player-8-R"..guids, targetName, amount)
+		end
+		assert(bounty, "the bounty is posted")
+		if opts.before then opts.before() end
+		clock = clock + 100
+		seqs[hunter] = (seqs[hunter] or 0) + 1
+		local killT = opts.killT or (clock - 50)
+		local claim = Relay(hunter, seqs[hunter], "claim", { bounty = bounty.id, kill = hunter..":k"..seqs[hunter], victim = "Player-8-R"..guids, victimName = opts.victimName or targetName, victimGuild = opts.guild, deathId = "rem-"..guids, killT = killT }, opts.t or clock)
+		return bounty, claim
+	end
+	local function Waiting() return ns.Bounties:GetWaiting() end
+	local function ClearWaiting()
+		-- Disputing the winner lets the next claim win: until none is left
+		for _ = 1, 20 do
+			local items = Waiting()
+			if #items == 0 then break end
+			for _, item in ipairs(items) do ns.Bounties:Decide(item.claim, true) end
+		end
+		Drain()
+	end
+	local function Reset() warns, sounds = {}, {} end
+	ClearWaiting()
+	ns.db.reminders = nil
+
+	-- 1. The banner: once per claim, the claim that wins the bounty
+	local count = #warns
+	local bounty, claim = Claimed("Tresbone Pourriture", "Allagni Quakehammer", 100000)
+	Drain()
+	check(#warns == count + 1 and warns[#warns] == "YOUR BOUNTY WAS CLAIMED / Tresbone Pourriture killed Allagni Quakehammer. Confirm or dispute it in Your bounties.", "the banner on a claim: "..tostring(warns[#warns]))
+	check(sounds[#sounds] == "important", "with the important sound")
+	check(Printed("Wanted:|r Tresbone Pourriture claims your 10g bounty on Allagni Quakehammer. Open Wanted, Your bounties, to confirm or dispute."), "and a chat line")
+	check(ns.Bounties:GetReminderState().announced[claim.id], "the claim is remembered as announced")
+	count = #warns
+	ns.Bounties:OnVerified(claim)
+	Drain()
+	check(#warns == count, "a claim is announced once, though it is verified later")
+	-- A reload: the saved state keeps it. Nothing arrives, nothing is said
+	Drain()
+	check(#warns == count, "no repeat")
+	-- A later kill is beaten by the earlier one: not announced, so fake claims can't stack
+	local _, beaten = Claimed("Late Hunter", "Allagni Quakehammer2", 50000)
+	local b2 = ns.Store:Get(beaten.data.bounty)
+	-- (a claim on the same bounty by a second hunter, killed later)
+	seqs["Late Hunter"] = seqs["Late Hunter"] + 1
+	Drain()
+	count = #warns
+	clock = clock + 10
+	local late = Relay("Faker Fakerson", 1, "claim", { bounty = bounty.id, kill = "Faker Fakerson:k1", victim = "Player-8-R1", victimName = "Allagni Quakehammer", deathId = "rem-fake", killT = clock - 5 }, clock)
+	Drain()
+	check(ns.Bounties:GetWinningClaim(bounty) == claim, "the earlier kill still wins")
+	check(#warns == count, "a claim that doesn't win is not announced")
+	-- One with an earlier kill wins the bounty: it is announced
+	local early = Relay("Early Eddie", 1, "claim", { bounty = bounty.id, kill = "Early Eddie:k1", victim = "Player-8-R1", victimName = "Allagni Quakehammer", deathId = "rem-early", killT = claim.data.killT - 10 }, clock)
+	Drain()
+	check(ns.Bounties:GetWinningClaim(bounty) == early, "the earlier kill wins now")
+	check(#warns == count + 1 and warns[#warns]:find("Early Eddie killed Allagni Quakehammer", 1, true), "the claim that wins now is announced: "..tostring(warns[#warns]))
+	-- Disputed: forgotten, and the next winner is told of
+	count = #warns
+	ns.Bounties:Decide(early, true)
+	Drain()
+	check(not ns.Bounties:GetReminderState().announced[early.id], "a decided claim is forgotten")
+	check(ns.Bounties:GetWinningClaim(bounty) == claim, "the first claim wins again")
+	check(#warns == count, "already announced, so not again")
+
+	-- A guild bounty names the guild
+	count = #warns
+	local gb, gclaim = Claimed("Guild Slayer", "<Games Gone>", 20000, { guild = "Games Gone", victimName = "Some Member" })
+	Drain()
+	check(warns[#warns] == "YOUR BOUNTY WAS CLAIMED / Guild Slayer killed a member of <Games Gone>. Confirm or dispute it in Your bounties.", "a guild bounty's banner: "..tostring(warns[#warns]))
+	check(Printed("Guild Slayer claims your 2g bounty on <Games Gone>."), "and its chat line")
+
+	-- Waits out a fight, an instance, another dialog and an update lock
+	local function Blocked(name, on, off)
+		ClearWaiting()
+		count = #warns
+		local _, c = Claimed("Wait Hunter "..name, "Waiter "..name, 30000, { before = on })
+		Drain()
+		check(#warns == count, name..": not shown while it holds")
+		off()
+		Drain()
+		check(#warns == count + 1 and warns[#warns]:find("Wait Hunter "..name, 1, true), name..": shown once it's over, got "..tostring(warns[#warns]))
+	end
+	Blocked("fight", function() Fire("PLAYER_REGEN_DISABLED") end, function() Fire("PLAYER_REGEN_ENABLED") end)
+	local realInstance = IsInInstance
+	Blocked("instance", function() IsInInstance = function() return true, "party" end end, function() IsInInstance = realInstance end)
+	Blocked("dialog", function() dialogUp = true end, function() dialogUp = false end)
+	Blocked("update", function() ns.db.requiredVersion = { version = "9.9.9", t = clock } end, function() ns.db.requiredVersion = nil end)
+	ClearWaiting()
+
+	-- 2. The login box
+	local function Login(isInitial, isReload) Fire("PLAYER_ENTERING_WORLD", isInitial, isReload) end
+	local function HoursLater(h) clock = clock + h * 3600 end
+	ClearWaiting()
+	ns.db.reminders = nil
+	lastDialog = nil
+	Login(true, false)
+	Drain()
+	check(lastDialog == nil and not ns.Payments:IsLoginBoxPending(), "nothing waiting: no box")
+	ns.db.reminders = nil
+	-- Four waiting: one confirmed and unpaid 5 days ago, then three claims to decide
+	local start = clock
+	local payB, payC = Claimed("Ulrech Stonehoof", "Allagni Quakehammer", 5000)
+	ns.Bounties:Decide(payC, false)
+	clock = start + 2 * DAY
+	Claimed("Mid Hunter", "Mid Target", 100000)
+	clock = clock + DAY
+	Claimed("Third Hunter", "Third Target", 100000)
+	clock = start + 4.5 * DAY
+	Claimed("Fourth Hunter", "Fourth Target", 100000)
+	clock = start + 5 * DAY + 3600
+	Reset()
+	local items = Waiting()
+	check(#items == 4 and items[1].pay and items[1].hunter == "Ulrech Stonehoof" and items[4].hunter == "Fourth Hunter", "four waiting, oldest first")
+	-- /reload and a zone don't ask
+	Login(false, true)
+	Login(false, false)
+	Drain()
+	check(lastDialog == nil and not ns.Payments:IsLoginBoxPending(), "not on a reload or a zone")
+	-- The first login: about 20 seconds in, queued behind another dialog
+	dialogUp = true
+	Login(true, false)
+	check(ns.Payments:IsLoginBoxPending(), "the box is waiting its turn")
+	Drain()
+	check(lastDialog == nil, "not over another dialog")
+	local count0 = #warns
+	local _, fresh = Claimed("Fresh Hunter", "Fresh Target", 70000)
+	Drain()
+	check(#warns == count0, "a claim that arrives while the box waits gets no banner of its own")
+	-- What's New, the tour, a Discord request and an update hold it back too
+	dialogUp = false
+	ns.WhatsNew.IsShown = function() return true end
+	Drain()
+	check(lastDialog == nil, "not over What's New")
+	ns.WhatsNew.IsShown = function() return false end
+	ns.Tour.IsShown = function() return true end
+	Drain()
+	check(lastDialog == nil, "not over the tour")
+	ns.Tour.IsShown = function() return false end
+	requestWaits = true
+	Drain()
+	check(lastDialog == nil, "not before the Discord bounty request")
+	requestWaits = false
+	Fire("PLAYER_REGEN_DISABLED")
+	Drain()
+	check(lastDialog == nil, "not in a fight")
+	Fire("PLAYER_REGEN_ENABLED")
+	IsInInstance = function() return true, "raid" end
+	Drain()
+	check(lastDialog == nil, "not in an instance")
+	IsInInstance = realInstance
+	ns.db.requiredVersion = { version = "9.9.9", t = clock }
+	Drain()
+	check(lastDialog == nil, "not while an update is required")
+	ns.db.requiredVersion = nil
+	Drain()
+	local box = lastDialog
+	check(box and box.title == "Wanted: your bounties need you", "the box comes once nothing is in the way")
+	local text = box.text
+	check(text:find("You confirmed Ulrech Stonehoof's kill 5 days ago and owe them 50s. Pay at any mailbox: Wanted fills in the mail.", 1, true), "a confirmed payment's line: "..text)
+	check(text:find("Mid Hunter claims your 10g bounty on Mid Target (3 days ago). Confirm or dispute it.", 1, true), "a claim's line: "..text)
+	check(text:find("Third Hunter claims your 10g bounty on Third Target (2 days ago).", 1, true), "oldest first: "..text)
+	check(not text:find("Fourth Hunter", 1, true) and not text:find("Fresh Hunter", 1, true) and text:find("and 2 more.", 1, true), "at most three lines, then how many more: "..text)
+	check(box.confirmLabel == "Open Your bounties" and box.cancelLabel == "Later", "its buttons")
+	check(not ns.Payments:IsLoginBoxPending(), "no longer waiting")
+	check(ns.Bounties:GetReminderState().askedAt == clock, "the time is kept")
+	check(ns.Bounties:GetReminderState().announced[fresh.id], "the claims it told of are announced")
+	ConfirmDialog()
+	-- Later closes it: it doesn't come back within six hours, at the next login
+	lastDialog = nil
+	HoursLater(5.9)
+	Login(true, false)
+	Drain()
+	check(lastDialog == nil, "not again within six hours")
+	HoursLater(0.2)
+	Login(true, false)
+	Drain()
+	check(lastDialog and lastDialog.title == "Wanted: your bounties need you", "again after six hours")
+	lastDialog = nil
+	-- One claim: no "and N more"
+	ClearWaiting()
+	local _, only = Claimed("Only Hunter", "Only Target", 40000)
+	HoursLater(7)
+	Login(true, false)
+	Drain()
+	check(lastDialog and lastDialog.text:find("Only Hunter claims your 4g bounty on Only Target (today).", 1, true) and not lastDialog.text:find(" more", 1, true), "a single claim: "..tostring(lastDialog and lastDialog.text))
+	lastDialog = nil
+	-- A decided claim is forgotten
+	ns.Bounties:Decide(only, false)
+	ns.Bounties:PruneReminders()
+	check(not ns.Bounties:GetReminderState().announced[only.id], "a confirmed claim is pruned")
+	-- A malformed save is mended
+	ns.db.reminders = { [me] = { askedAt = "x", announced = 5 } }
+	local state = ns.Bounties:GetReminderState()
+	check(state.askedAt == nil and type(state.announced) == "table", "malformed reminder data is mended")
+
+	-- 3. The mailbox
+	ClearWaiting()
+	ns.db.reminders = nil
+	MailFrame._shown = true
+	MailFrameTab_OnClick, MoneyInputFrame_SetCopper = function() end, function() end
+	SendMailNameEditBox, SendMailSubjectEditBox, SendMailBodyEditBox, SendMailMoney = CreateFrame("EditBox"), CreateFrame("EditBox"), CreateFrame("EditBox"), CreateFrame("Frame")
+	local sentMoney = 0
+	local realSendMoney = GetSendMailMoney
+	local function Send(recipient, subject, amount)
+		GetSendMailMoney = function() return amount end
+		for _, f in ipairs(globalHooks.SendMail or {}) do f(recipient, subject, "") end
+		Fire("MAIL_SEND_SUCCESS")
+	end
+	local _, c1 = Claimed("Ulrech Stonehoof", "Pay Target One", 5000)
+	local _, c2 = Claimed("Second Payee", "Pay Target Two", 3000)
+	ns.Bounties:Decide(c1, false)
+	ns.Bounties:Decide(c2, false)
+	lastDialog = nil
+	Fire("MAIL_SHOW")
+	Drain()
+	check(lastDialog and lastDialog.title == "Pay Ulrech Stonehoof" and lastDialog.text == "You owe Ulrech Stonehoof 50s for the bounty on Pay Target One.", "the pay box: "..tostring(lastDialog and lastDialog.text))
+	check(lastDialog.confirmLabel == "Fill in the mail" and lastDialog.cancelLabel == "Not now", "its buttons: "..tostring(lastDialog.confirmLabel))
+	local payBox = lastDialog
+	Drain()
+	check(lastDialog == payBox, "one box a visit")
+	ConfirmDialog()
+	check(SendMailNameEditBox:GetText() == "Ulrech Stonehoof" and SendMailSubjectEditBox:GetText() == "Wanted bounty "..c1.id, "Fill in the mail fills the mail in")
+	lastDialog = nil
+	Send("Ulrech Stonehoof", SendMailSubjectEditBox:GetText(), 5000)
+	check(ns.Payments:GetForClaim(c1.id), "the send is recorded")
+	check(lastDialog == nil, "the next one waits a moment")
+	Drain()
+	check(lastDialog and lastDialog.title == "Pay Second Payee" and lastDialog.text == "You owe Second Payee 30s for the bounty on Pay Target Two.", "after a send, the next payment owed: "..tostring(lastDialog and lastDialog.text))
+	-- Not now: no more until next login, not even at the next mailbox
+	local notNow = lastDialog
+	lastDialog = nil
+	notNow.onCancel()
+	Fire("MAIL_CLOSED")
+	Fire("MAIL_SHOW")
+	Drain()
+	check(lastDialog == nil, "Not now: no more mailbox boxes this session")
+	Fire("MAIL_CLOSED")
+	Login(true, false)
+	Drain()
+	lastDialog = nil
+	Fire("MAIL_SHOW")
+	Drain()
+	check(lastDialog and lastDialog.title == "Pay Second Payee", "back at the next login")
+	lastDialog = nil
+	Fire("MAIL_CLOSED")
+	-- Not in a fight, not before the mailbox is open
+	Fire("PLAYER_REGEN_DISABLED")
+	Fire("MAIL_SHOW")
+	Drain()
+	check(lastDialog == nil, "not in a fight")
+	Fire("PLAYER_REGEN_ENABLED")
+	Drain()
+	check(lastDialog and lastDialog.title == "Pay Second Payee", "once the fight is over, if the mailbox is still open")
+	lastDialog = nil
+	Fire("MAIL_CLOSED")
+	Fire("PLAYER_REGEN_DISABLED")
+	Fire("MAIL_SHOW")
+	Fire("MAIL_CLOSED")
+	Fire("PLAYER_REGEN_ENABLED")
+	Drain()
+	check(lastDialog == nil, "not after the mailbox closed")
+	-- A claim to decide: Review opens the Confirm dialog with what was owed at the kill, then the payment
+	ClearWaiting()
+	lastDialog = nil
+	local rb, rc = Claimed("Rev Hunter", "Rev Target", 100000)
+	clock = clock + 5
+	ns.Bounties:Raise(rb, 50000)
+	Fire("MAIL_SHOW")
+	Drain()
+	check(lastDialog and lastDialog.text == "Rev Hunter claims your 10g bounty on Rev Target. Review it now?" and lastDialog.confirmLabel == "Review" and lastDialog.cancelLabel == "Not now", "the review box: "..tostring(lastDialog and lastDialog.text))
+	local toasts = {}
+	local realToast = ns.UI.Toast
+	ns.UI.Toast = function(self, text, color) toasts[#toasts + 1] = text return realToast(self, text, color) end
+	ConfirmDialog()
+	check(lastDialog and lastDialog.title == "Confirm the kill", "Review opens the Confirm dialog")
+	check(lastDialog.text:find("you owe them 100000c", 1, true) and not lastDialog.text:find("150000c", 1, true), "it says what is owed at the kill, not the raised amount: "..lastDialog.text)
+	ConfirmDialog()
+	check(toasts[#toasts] == "Confirmed. You owe Rev Hunter 10g: press Pay at a mailbox.", "and so does the toast: "..tostring(toasts[#toasts]))
+	ns.UI.Toast = realToast
+	check(ns.Bounties:GetClaimLevel(rc) == 3, "the claim is confirmed")
+	Drain()
+	check(lastDialog and lastDialog.title == "Pay Rev Hunter" and lastDialog.text:find("owe Rev Hunter 10g", 1, true), "then the payment: "..tostring(lastDialog and lastDialog.text))
+	lastDialog = nil
+	Fire("MAIL_CLOSED")
+	-- The mail's amount was always the amount at the kill
+	local copper
+	MoneyInputFrame_SetCopper = function(_, c) copper = c end
+	check(ns.Payments:Prefill(rc) and copper == 100000, "the mail fills in the amount at the kill: "..tostring(copper))
+	GetSendMailMoney = realSendMoney
+	MailFrame._shown = false
+	ClearWaiting()
+
+	-- 4. The hunter's claim row
+	local C = ns.Theme.C
+	local row = CreateFrame("Button", nil, UIParent)
+	ns.Rows:Create(row)
+	local function Hint(label, poster)
+		ns.Rows:UpdateClaim(row, { amount = 5000, targetName = "Sneaky Pete", bounty = { data = {} }, poster = poster or "Nobody Known", t = clock - 60, label = label, color = C.amber })
+		return row.tooltipText
+	end
+	check(Hint("Witnessed") == "Another player saw it. Waiting for the poster to confirm; Wanted reminds them when they log in.", "Witnessed hint")
+	check(Hint("Unverified") == "Nobody else saw it. Waiting for the poster to confirm; Wanted reminds them when they log in.", "Unverified hint says nobody saw it")
+	check(Hint("Confirmed") == "The poster agreed. Wanted reminds them at login and at mailboxes until they pay.", "Confirmed hint")
+	check(Hint("Overdue") == "Still unpaid 2 days after the claim.", "Overdue hint")
+	-- When the poster was last seen: from the newest record held by them
+	Relay("Active Poster", 1, "bounty", { target = "Player-8-ACT", targetName = "Act Target", amount = 5000 }, clock - 3 * DAY - 100)
+	check(Hint("Confirmed", "Active Poster"):find("\nPoster last active: 3 days ago$"), "poster last active: "..Hint("Confirmed", "Active Poster"))
+	Relay("Active Poster", 2, "raise", { bounty = "Active Poster:1", amount = 100 }, clock - 100)
+	check(Hint("Witnessed", "Active Poster"):find("\nPoster last active: today$"), "today")
+	check(not Hint("Witnessed"):find("Poster last active", 1, true), "no line when no record of the poster is held")
+	check(not Hint("Paid", "Active Poster"):find("Poster last active", 1, true), "none on a finished claim")
+
+	W.IsDialogShown, ns.WhatsNew.IsShown, ns.Tour.IsShown, ns.Catchup.HasRequest = realDialogShown, realWhatsNew, realTour, realHasRequest
+	ns.Alerts.Warn, ns.Alerts.Sound = origWarn, origSound
+	Drain()
+end)()
+print("wanted smoke: bounty reminders checks pass")
 -- One module's error at load is reported but doesn't stop the modules after it (a calling-card error once hid the
 -- minimap button). Last, because it loads the addon again.
 ;(function()

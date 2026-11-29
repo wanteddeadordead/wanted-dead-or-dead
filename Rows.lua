@@ -146,23 +146,40 @@ end
 -- Tooltip
 -- ============================================================================
 
--- What each claim state means, for the claim row's tooltip
+-- What each claim state means, for the claim row's tooltip. A claim the poster hasn't decided on says Wanted reminds
+-- the poster (Payments: the login box and the mailbox prompt)
 local CLAIM_HINTS = {
 	Paid = "The gold arrived.",
-	Confirmed = "The poster agreed. Payment is on its way.",
-	Witnessed = "Another player saw it. Waiting for the poster.",
-	Unverified = "Nobody else saw it. Waiting for the poster.",
+	Confirmed = "The poster agreed. Wanted reminds them at login and at mailboxes until they pay.",
+	Witnessed = "Another player saw it. Waiting for the poster to confirm; Wanted reminds them when they log in.",
+	Unverified = "Nobody else saw it. Waiting for the poster to confirm; Wanted reminds them when they log in.",
 	Disputed = "The poster says it didn't happen.",
-	Overdue = "Confirmed over 2 days ago and still unpaid.",
+	Overdue = "Still unpaid 2 days after the claim.",
 	Beaten = "Another bounty hunter got the kill first.",
 }
+-- The claims still waiting on the poster, whose tooltip also says when the poster was last seen
+local WAITING_LABELS = { Confirmed = true, Witnessed = true, Unverified = true, Overdue = true }
+
+---When the poster last made a record this client holds, for a tooltip line: "Poster last active: 3 days ago", or nil
+---when none is held.
+---@param poster string
+---@return string?
+function Rows:PosterActivity(poster)
+	local last = Store:GetLastActive(poster)
+	if not last or last <= 0 then
+		return nil
+	end
+	local days = floor(max(GetServerTime() - last, 0) / 86400)
+	return "Poster last active: "..(days < 1 and "today" or days == 1 and "1 day ago" or (days.." days ago"))
+end
 
 ---A claim row explains its state on hover (a bounty row shows the bounty tooltip instead: see UpdateBounty).
 ---@param row table
 ---@param item table? a claim item, or nil for a row now showing a bounty
 function Rows:ExplainClaim(row, item)
 	local hint = item and CLAIM_HINTS[item.label]
-	W:Explain(row, hint and item.label, hint, "ANCHOR_RIGHT")
+	local active = hint and WAITING_LABELS[item.label] and Rows:PosterActivity(item.poster)
+	W:Explain(row, hint and item.label, hint and active and (hint.."\n"..active) or hint, "ANCHOR_RIGHT")
 end
 
 ---A tooltip line saying a record is signed, or its signature is bad (1.19.0), or that it doesn't count yet or at all
@@ -259,7 +276,8 @@ end
 -- The death page's address in a dialog: what it holds and how to copy it
 local DEATH_PAGE_TIP = { "The death's page", "Every record of this death on wanteddeadordead.com, from both factions, including who the victim's own record says killed them. Click the address, Ctrl+C, and paste it into a browser." }
 
-function Rows:DoAction(action, info)
+---@param after function? called once a Confirm is answered yes (the mailbox prompt goes on to ask for the payment)
+function Rows:DoAction(action, info, after)
 	local W = Wanted.Widgets
 	local name = Theme:ClassName(info.targetName, info.player and info.player.class)
 	if action == "raise" then
@@ -322,14 +340,17 @@ function Rows:DoAction(action, info)
 		W:Dialog({
 			title = "Confirm the kill",
 			text = format("You agree %s killed %s, and you owe them %s.%s%s\n\nEvery record of this death:",
-				info.hunter, killed, Theme:Money(info.amount), caution,
+				info.hunter, killed, Theme:Money(info.owed), caution,
 				Wanted.Proof:Get(info.claim.id) and format("\n\n%s has a screenshot of the kill.", info.hunter) or ""),
 			input = { value = Bounties:DeathPageURL(info.claim), copy = true, tip = DEATH_PAGE_TIP },
 			confirmLabel = "Confirm",
 			confirmStyle = "success",
 			onConfirm = function()
 				Bounties:Decide(info.claim, false)
-				Done(format("Confirmed. You owe %s %s: press Pay at a mailbox.", info.hunter, Bounties:FormatMoney(info.amount)))
+				Done(format("Confirmed. You owe %s %s: press Pay at a mailbox.", info.hunter, Bounties:FormatMoney(info.owed)))
+				if after then
+					after()
+				end
 			end,
 		})
 	elseif action == "deathpage" and info.claim then
@@ -356,7 +377,7 @@ function Rows:DoAction(action, info)
 			local ok, err = Payments:Prefill(info.claim)
 			if ok then
 				Wanted.UI:GetFrame():Hide()
-				print(format("|cffffd100Wanted:|r Mail to %s filled in with %s. Check it and press Send.", info.hunter, Bounties:FormatMoney(info.amount)))
+				print(format("|cffffd100Wanted:|r Mail to %s filled in with %s. Check it and press Send.", info.hunter, Bounties:FormatMoney(info.owed)))
 			else
 				Done("Could not fill in the mail: "..tostring(err), C.red)
 			end

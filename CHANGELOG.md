@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- A bounty claim counts only when it names the bounty's target (on a guild bounty, a member of that guild) and its kill came while the bounty was open. A claim that doesn't count can't win the bounty, block a withdrawal, add to a hunter's record, or be confirmed or disputed, and a hunter's own one shows Not counted. A death record that names a different player as the killer no longer witnesses a claim. A claim you already confirmed or paid stands as it is.
+- A bounty claim counts only when it names the bounty's target (on a guild bounty, a member of that guild) and its kill came while the bounty was open. A claim that doesn't count can't win the bounty, block a withdrawal, add to a hunter's record, or be confirmed or disputed, and a hunter's own one shows Not counted. A death record that names a different player as the killer no longer witnesses a claim, and a record naming no killer doesn't either once another record of that death names someone else. A hunter's several claims on one bounty count once for their record. A claim you already confirmed or paid stands as it is.
 - If a claim names someone other than your bounty's target, the Confirm box says who it says died and has no Confirm button.
 
 ## [1.32.1] - 2026-11-28

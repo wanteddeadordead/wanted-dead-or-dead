@@ -771,7 +771,8 @@ function private.ClaimLate(bounty)
 end
 
 ---Other clients that recorded the same death as a claim's kill (same victim, same place, within the window, on a
----guild bounty in that guild, and naming no killer or the claim's hunter: NamesClaimant). Only
+---guild bounty in that guild, and naming the claim's hunter as the killer, or naming no killer while no record of the
+---death names anyone else: NamesClaimant). Only
 ---a death record that is its origin's own word counts (Store:IsTrusted): one relayed by another player could be
 ---forged by them to make a claim look witnessed.
 ---@param claim table
@@ -784,11 +785,20 @@ function Bounties:GetWitnesses(claim)
 	-- On a guild bounty the witness must have seen the victim in that guild: the hunter's word for it isn't enough
 	local bounty = Store:Get(claim.data.bounty)
 	local guild = bounty and bounty.data.guild
+	local deaths, otherKiller = {}, false
 	for _, death in ipairs(private.DeathsOf(claim.data.victim)) do
 		local data = death.data
 		if death.origin ~= claim.origin and data.victim == claim.data.victim and data.zone == claim.data.zone
 			and type(claim.data.killT) == "number" and abs(death.t - claim.data.killT) <= WITNESS_WINDOW and Store:IsTrusted(death)
-			and (not guild or data.victimGuild == guild) and private.NamesClaimant(data, claim) then
+			and (not guild or data.victimGuild == guild) then
+			tinsert(deaths, death)
+			otherKiller = otherKiller or (private.NamesKiller(data) and not private.NamesClaimant(data, claim))
+		end
+	end
+	for _, death in ipairs(deaths) do
+		-- A death naming no killer backs the claim only while no record of that death names someone else as the killer:
+		-- else a hunter could copy another's claim on the target and take their kill on a bystander's word
+		if private.NamesKiller(death.data) and private.NamesClaimant(death.data, claim) or not private.NamesKiller(death.data) and not otherKiller then
 			if not seen[death.origin] then
 				seen[death.origin] = true
 				tinsert(witnesses, death.origin)
@@ -856,6 +866,11 @@ function private.IndexDeath(death)
 	ids[#ids + 1] = death.id
 end
 
+---Whether a death record names a killer at all (by GUID or by name).
+function private.NamesKiller(data)
+	return data.killer ~= nil or data.killerName ~= nil
+end
+
 ---Whether a death record's killer, when it names one, is the claim's hunter (1.33.0): by the name its recorder gave the
 ---killer, or failing one, by the name the game knows that GUID by. One naming someone else says another player got that
 ---kill, so it backs nothing for this claim; one naming a killer this client can't tie to the hunter doesn't either. A
@@ -864,7 +879,7 @@ end
 ---@param claim table
 ---@return boolean
 function private.NamesClaimant(data, claim)
-	if data.killer == nil and data.killerName == nil then
+	if not private.NamesKiller(data) then
 		return true
 	end
 	if data.killerName == claim.origin then

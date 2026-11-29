@@ -12310,6 +12310,20 @@ end)()
 	Live("claim", "Mallory Claims", { bounty = b3.id, kill = "Mallory Claims:0", victim = "Player-9-CR3", zone = "Durotar", killT = t0 + 200 }, t0 + 950)
 	Live("claim", "Mallory Claims", { bounty = b3.id, kill = "Mallory Claims:0", victim = "Player-9-CR3", zone = "Durotar", killT = t0 + 495 }, t0 + 960)
 	check(B:GetWinningClaim(b3) == honest3, "so claim after claim with earlier kills doesn't take the bounty")
+	-- A copied claim: the same victim, a kill time 30 s before the honest one. A bystander's death naming no killer doesn't
+	-- back it while the honest hunter's party member names them as the killer of that death
+	local bN = Live("bounty", "Cr Poster", { target = "Player-9-CRN", targetName = "Cr Copy", amount = 5000 }, t0)
+	local honestN = Live("claim", "Honest Hunter", { bounty = bN.id, kill = "Honest Hunter:0", victim = "Player-9-CRN", zone = "Durotar", killT = t0 + 500 }, t0 + 501)
+	Death("Cr Party", "Player-9-CRN", t0 + 500, { killer = "Player-9-HONEST", killerName = "Honest Hunter" })
+	Death("Cr Bystander", "Player-9-CRN", t0 + 501)
+	local copied = Live("claim", "Mallory Claims", { bounty = bN.id, kill = "Mallory Claims:0", victim = "Player-9-CRN", zone = "Durotar", killT = t0 + 471 }, t0 + 600)
+	check(#B:GetWitnesses(copied) == 0 and #B:GetWitnesses(honestN) == 2, "a bystander's record backs nobody once another record of the death names a different killer")
+	check(B:GetWinningClaim(bN) == honestN and M:GetBountyInfo(bN).claim == honestN, "so a copied claim with an earlier kill time doesn't take the bounty")
+	-- With no record naming anyone, a bystander's record still witnesses, as before
+	local bQ = Live("bounty", "Cr Poster", { target = "Player-9-CRQ", targetName = "Cr Quiet", amount = 5000 }, t0)
+	local quiet = Live("claim", "Honest Hunter", { bounty = bQ.id, kill = "Honest Hunter:0", victim = "Player-9-CRQ", zone = "Durotar", killT = t0 + 500 }, t0 + 501)
+	Death("Cr Bystander", "Player-9-CRQ", t0 + 501)
+	check(B:GetClaimLevel(quiet) == 2, "a death naming no killer witnesses when nothing names another")
 	-- (c) No witness at all: a lone claim on another victim doesn't beat a lone claim on the target, however early
 	local b4 = Live("bounty", "Cr Poster", { target = "Player-9-CR4", targetName = "Cr Four", amount = 5000 }, t0)
 	local lone = Live("claim", "Lone Hunter", { bounty = b4.id, kill = "Lone Hunter:0", victim = "Player-9-CR4", zone = "Durotar", killT = t0 + 500 }, t0 + 501)
@@ -12344,9 +12358,10 @@ end)()
 		if item.claim == mine then label = item.label end
 	end
 	check(label == "Not counted", "our own claim that doesn't count shows Not counted: "..tostring(label))
-	-- Mallory's claims that count: the one on Cr Two and the three on Cr Three; the ones on someone else add nothing
+	-- Mallory's claims that count: one on Cr Two, three on Cr Three (one for her record) and the copy on Cr Copy; the ones on
+	-- someone else add nothing
 	local tally = ns.Reputation:GetTally("Mallory Claims").claims
-	check(tally == 4, "claims that don't count add nothing to a hunter's record: "..tostring(tally))
+	check(tally == 3, "claims that don't count add nothing, and claim after claim on one bounty counts once: "..tostring(tally))
 	-- Many relayed claims on one bounty: only the ones that count have their witnesses looked up
 	local b10 = Live("bounty", "Cr Poster", { target = "Player-9-CR10", targetName = "Cr Ten", amount = 5000 }, t0)
 	for i = 1, 200 do

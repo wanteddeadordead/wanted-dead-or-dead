@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Wanted now counts each character's honorable kills by where you earned them: in the world, or in battlegrounds and arenas. It counts from the day you install this version; kills from before, or made without Wanted running, are in neither. /wanted hksplit shows your numbers. The Wanted app sends them to wanteddeadordead.com for its World HKs ladder (needs a Wanted app that reads them).
+
 ## [1.32.1] - 2026-11-28
 
 - The Nearby window has a size button beside its tabs (click it for the slider), and Shift + mouse wheel over the window changes its size in 5% steps; Settings, Nearby window shows the same size. The wheel does nothing in a fight; a size set with the button then applies when it ends.

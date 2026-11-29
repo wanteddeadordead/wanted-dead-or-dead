@@ -7,6 +7,13 @@ local BlizzRank = Wanted:NewModule("BlizzRank")
 local private = { listeners = {}, unlocks = nil }
 local SHARED_DAYS = 30 -- a rank heard from another player is forgotten after this long
 local SHARED_MAX = 5000 -- players kept at most
+-- After a loading screen (login, /reload, a battleground's door), rises only move the starting point this long: the
+-- client may hand over a count it held back, and a kill credited late after leaving a battleground isn't the world's
+local SPLIT_SETTLE = 30
+-- A rise this soon after a battleground or arena is still its
+local SPLIT_MATCH_GRACE = 60
+-- A larger rise at once is a count the client only now gave: a new starting point, nothing credited
+local SPLIT_MAX_AT_ONCE = 25
 
 BlizzRank.MAX_RANK = 14
 BlizzRank.FACTION = 2800 -- PVP_RANK_POINTS_FACTION_ID in Blizzard's PVPRankFrame.lua (a local there)
@@ -33,6 +40,8 @@ function BlizzRank:OnLoad()
 	-- Each of the account's characters' own PvP numbers, for the app (the Blizzard PvP boards): GUID -> { n, f, rank,
 	-- points, honor, hk, season, t }
 	Wanted.db.myPvp = type(Wanted.db.myPvp) == "table" and Wanted.db.myPvp or {}
+	-- Each character's honorable kills split by where Wanted saw them earned (1.33.0): GUID -> { world, bg, since }
+	Wanted.db.hkSplit = type(Wanted.db.hkSplit) == "table" and Wanted.db.hkSplit or {}
 end
 
 function BlizzRank:OnEnable()
@@ -48,10 +57,115 @@ function BlizzRank:OnEnable()
 	end)
 	-- A moment after login, once the client has its rank data
 	C_Timer.After(15, function() BlizzRank:RecordMine() end)
+	private.split.loadedAt = GetTime()
+	private.ObserveHKs(false)
+	local splitFrame = CreateFrame("Frame")
+	for _, event in ipairs({ "PLAYER_PVP_KILLS_CHANGED", "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
+		pcall(splitFrame.RegisterEvent, splitFrame, event)
+	end
+	splitFrame:SetScript("OnEvent", function(_, event)
+		if event == "PLAYER_PVP_KILLS_CHANGED" then
+			private.ObserveHKs(GetTime() - private.split.loadedAt >= SPLIT_SETTLE)
+		elseif event == "PLAYER_ENTERING_WORLD" then
+			private.split.loadedAt = GetTime()
+			private.ObserveHKs(false)
+			C_Timer.After(SPLIT_SETTLE, function() private.ObserveHKs(false) end)
+		else
+			private.NoteMatch()
+		end
+	end)
 end
 
+-- ============================================================================
+-- World and battleground honorable kills
+-- ============================================================================
+-- The game keeps one lifetime count. Wanted splits the kills it sees by where they were earned: today's count
+-- (GetPVPSessionStats) rises at each kill, and each rise goes to bg in a battleground or arena (or soon after one),
+-- else to world. The lifetime count isn't used for this: on this client it may lag, or take in yesterday's kills at
+-- the daily calculation. Kills Wanted didn't see (before it was installed, on another PC, while the count was
+-- unreadable) are in neither; the site shows them as the lifetime count less both.
+
+-- last: today's count as last counted; low: a lower reading since (a daily reset, or a glitch the next reading
+-- shows); matchAt: when we were last seen in a battleground or arena; loadedAt: the last loading screen
+private.split = { last = nil, low = nil, matchAt = nil, loadedAt = 0 }
+
+---Notes the time while in a battleground or arena.
+function private.NoteMatch()
+	if Wanted:InPvPMatch() then
+		private.split.matchAt = GetTime()
+	end
+end
+
+---Reads today's honorable kill count and credits each new kill to world or bg, when credit is true. An unreadable
+---count starts again from the next one read, so kills while it was unreadable go nowhere.
+---@param credit boolean
+function private.ObserveHKs(credit)
+	private.NoteMatch()
+	local split = private.split
+	local count = private.Number(private.Ask(GetPVPSessionStats))
+	local guid = UnitGUID("player")
+	if not count or count < 0 or type(guid) ~= "string" then
+		split.last, split.low = nil, nil
+		return
+	end
+	local book = Wanted.db.hkSplit
+	if type(book[guid]) ~= "table" then
+		book[guid] = { world = 0, bg = 0, since = GetServerTime() }
+	end
+	local last, added = split.last, 0
+	if not last then
+		split.last = count
+	elseif count >= last then
+		added, split.last, split.low = count - last, count, nil
+	elseif split.low and count >= split.low then
+		-- Still below the old count: it was the daily reset, and the rises since the low reading are new
+		added, split.last, split.low = count - split.low, count, nil
+	else
+		split.low = count
+	end
+	if added <= 0 or not credit then
+		return
+	end
+	if added > SPLIT_MAX_AT_ONCE then
+		Wanted:Log("HK split: today's count rose by %d at once; taken as the new start", added)
+		return
+	end
+	local inMatch = Wanted:InPvPMatch() or (split.matchAt ~= nil and GetTime() - split.matchAt < SPLIT_MATCH_GRACE)
+	local entry = book[guid]
+	local key = inMatch and "bg" or "world"
+	entry[key] = (private.Number(entry[key]) or 0) + added
+	BlizzRank:RecordMine()
+end
+
+---This character's honorable kills Wanted saw earned outside battlegrounds and arenas, in them, and since when: world,
+---bg, since. nil before Wanted has read the count on this character.
+---@return number? world
+---@return number? bg
+---@return number? since
+function BlizzRank:HKSplit()
+	local guid = UnitGUID("player")
+	local entry = type(guid) == "string" and Wanted.db.hkSplit[guid]
+	if type(entry) ~= "table" then
+		return nil
+	end
+	return private.Number(entry.world) or 0, private.Number(entry.bg) or 0, private.Number(entry.since)
+end
+
+Wanted:RegisterCommand("hksplit", "Your honorable kills Wanted saw earned in the world and in battlegrounds: /wanted hksplit", function()
+	local world, bg, since = BlizzRank:HKSplit()
+	if not world then
+		Wanted:Print("Honorable kills: Wanted hasn't read your count on this character yet.")
+		return
+	end
+	local ok, lifetime = pcall(GetPVPLifetimeStats)
+	lifetime = ok and private.Readable(lifetime) and private.Number(lifetime) or nil
+	local before = lifetime and format(", %d before that or not seen", max(0, lifetime - world - bg)) or ""
+	Wanted:Print("Honorable kills since %s: %d in the world, %d in battlegrounds and arenas%s.", since and date("%Y-%m-%d", since) or "?", world, bg, before)
+end)
+
 ---Keeps this character's own PvP numbers for the app: rank, the season's rank points (the rank's threshold plus the
----points into it), Honor Points, lifetime honorable kills and the season. Nothing when the game doesn't answer.
+---points into it), Honor Points, lifetime honorable kills, the season, and the honorable kills Wanted saw earned in
+---the world and in battlegrounds (BlizzRank:HKSplit). Nothing when the game doesn't answer.
 function BlizzRank:RecordMine()
 	local r = BlizzRank:Get()
 	local guid = UnitGUID("player")
@@ -63,6 +177,7 @@ function BlizzRank:RecordMine()
 	local okStats, hk = pcall(GetPVPLifetimeStats)
 	local s = Wanted.db.pvpSeason
 	local faction = UnitFactionGroup("player")
+	local world, bg, since = BlizzRank:HKSplit()
 	Wanted.db.myPvp[guid] = {
 		n = Wanted.Store and Wanted.Store:GetOrigin() or UnitName("player"),
 		f = faction == "Alliance" and "A" or "H",
@@ -71,6 +186,9 @@ function BlizzRank:RecordMine()
 		honor = BlizzRank:Honor() or 0,
 		hk = okStats and private.Readable(hk) and private.Number(hk) or 0,
 		season = type(s) == "table" and private.Number(s.season) or 0,
+		world = world,
+		bg = bg,
+		since = since,
 		t = GetServerTime(),
 	}
 end

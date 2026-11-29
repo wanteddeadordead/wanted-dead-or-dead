@@ -9803,6 +9803,100 @@ end)()
 	check(mine and mine.rank == 3 and mine.points == 3100 and mine.honor == 3200 and mine.hk == 214 and mine.season == 1, "our own rank, points, honor and kills are kept")
 	C_MajorFactions, C_CurrencyInfo, GetPVPLifetimeStats, ns.db.pvpSeason, ns.db.myPvp = realFactions, realCurrency, realStats, nil, {}
 end)()
+-- Honorable kills split by where they were earned: each rise of today's count goes to the world or to battlegrounds,
+-- and kills Wanted can't place (just after a loading screen, an unreadable count, a jump) go nowhere
+;(function()
+	local me, started = UnitGUID("player"), clock
+	local realInstance, realSession, realGUID, realFactions = IsInInstance, GetPVPSessionStats, UnitGUID, C_MajorFactions
+	local kind = "none"
+	IsInInstance = function() return kind ~= "none", kind end
+	local function Split(guid) local e = ns.db.hkSplit[guid or me] return e and e.world, e and e.bg end
+	local function Kill(n) hkCount = hkCount + (n or 1) Fire("PLAYER_PVP_KILLS_CHANGED", "player") end
+	local function Load(to) Fire("PLAYER_LEAVING_WORLD") kind = to Fire("PLAYER_ENTERING_WORLD", false, false) end
+	clock = clock + 120
+	Kill()
+	local w, b = Split()
+	check(type(w) == "number" and type(b) == "number" and ns.db.hkSplit[me].since <= clock, "each character's split is kept with when counting began")
+	-- A loading screen: the next half minute's rises only move the starting point
+	Load("none")
+	Kill()
+	check(Split() == w, "a kill just after a loading screen counts nowhere")
+	clock = clock + 31
+	Kill()
+	local w1, b1 = Split()
+	check(w1 == w + 1 and b1 == b, "a kill in the world counts in the world")
+	-- Battlegrounds and arenas
+	Load("pvp")
+	clock = clock + 31
+	Kill(2)
+	kind = "arena"
+	Kill()
+	local w2, b2 = Split()
+	check(w2 == w1 and b2 == b1 + 3, "kills in a battleground or an arena count in battlegrounds")
+	-- Leaving: a kill credited late is not the world's, and a minute later the world counts again
+	Load("none")
+	Kill()
+	clock = clock + 31
+	Kill()
+	local w3, b3 = Split()
+	check(w3 == w2 and b3 == b2 + 1, "a kill credited soon after leaving a battleground still counts in battlegrounds")
+	clock = clock + 60
+	Kill()
+	check(Split() == w3 + 1, "a minute after leaving, kills count in the world again")
+	-- A /reload inside a battleground
+	kind = "pvp"
+	Fire("PLAYER_ENTERING_WORLD", false, true)
+	clock = clock + 31
+	Kill()
+	local w4, b4 = Split()
+	check(w4 == w3 + 1 and b4 == b3 + 1, "after a /reload inside a battleground its kills still count there")
+	Load("none")
+	clock = clock + 120
+	-- An unreadable count: what rose meanwhile goes nowhere, counting goes on from the next reading
+	GetPVPSessionStats = function() return nil end
+	Kill(3)
+	GetPVPSessionStats = realSession
+	Kill()
+	check(Split() == w4, "the first count read after an unreadable one counts nothing")
+	Kill()
+	check(Split() == w4 + 1, "and counting goes on after it")
+	-- A drop: back up again is a glitch (nothing new); still low is the daily reset (only rises after it count)
+	local held = hkCount
+	hkCount = 0
+	Fire("PLAYER_PVP_KILLS_CHANGED", "player")
+	hkCount = held
+	Fire("PLAYER_PVP_KILLS_CHANGED", "player")
+	check(Split() == w4 + 1, "a count that drops and comes back adds nothing")
+	hkCount = 0
+	Fire("PLAYER_PVP_KILLS_CHANGED", "player")
+	hkCount = 2
+	Fire("PLAYER_PVP_KILLS_CHANGED", "player")
+	check(Split() == w4 + 3, "after the daily reset the kills since it count")
+	-- A jump no fight explains
+	Kill(100)
+	check(Split() == w4 + 3, "a jump of more than a fight's kills counts nothing")
+	-- The app's copy: myPvp carries the split
+	C_MajorFactions = { GetMajorFactionProgressionInfo = function() return { renownLevel = 1, renownReputationEarned = 0, renownLevelThreshold = 900 } end,
+		GetTotalReputationForRenownLevel = function() return 750 end }
+	Kill()
+	local mine = ns.db.myPvp[me]
+	check(mine and mine.world == w4 + 4 and mine.bg == b4 and mine.since == ns.db.hkSplit[me].since, "a counted kill updates the app's copy of our numbers")
+	-- Another character keeps its own split, from its own start
+	UnitGUID = function(unit) if unit == "player" then return "Player-1-ALT" end return realGUID(unit) end
+	Fire("PLAYER_ENTERING_WORLD", true, false)
+	clock = clock + 31
+	Kill()
+	check(Split("Player-1-ALT") == 1 and Split() == w4 + 4, "each character counts its own kills")
+	ns:RunCommand("hksplit", "")
+	UnitGUID, C_MajorFactions, IsInInstance = realGUID, realFactions, realInstance
+	ns.db.hkSplit["Player-1-ALT"], ns.db.myPvp = nil, {}
+	Load("none")
+	clock = clock + 31
+	RunTimers() -- the recorder's assist tries for these kills, which find no death
+	-- Later checks expect the clock where it was (the war grid's deadline is near a boundary in UTC)
+	clock = started
+	Fire("PLAYER_ENTERING_WORLD", false, false)
+end)()
 -- Every stat tile on every page: its value and its note side by side fit the tile (they share the bottom row)
 ;(function()
 	local over = {}

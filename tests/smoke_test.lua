@@ -20021,7 +20021,11 @@ end
 		and not cells[evening + 5 * 1800].open and not cells[evening + 4 * 1800].open and cells[evening + 3 * 1800].open, "the defenders' grid: two evenings, 6 to 11:30 PM; the closed starts can't be picked")
 	local closedTip = (rawget(cells[evening + 5 * 1800], "explainHit") or cells[evening + 5 * 1800]).tooltipText
 	check(closedTip:find("Your war in Wetlands starts", 1, true) and closedTip:find("at least 1 hour apart", 1, true), "a closed start says why")
-	check(OnScreen("If no pick") and OnScreen(ns.GuildWars:Clock(G:EasternAt(clock + 43000, 0, 20 * 3600))), "no pick by the deadline: 8 PM Eastern that evening")
+	-- 8 PM Eastern on the deadline's day, or the next day's when the deadline is past it (WarView.lua): the test's clock
+	-- can put the deadline either side of 8 PM
+	local noPickAt = G:EasternAt(clock + 43000, 0, 20 * 3600)
+	noPickAt = noPickAt > clock + 43000 and noPickAt or G:EasternAt(clock + 43000, 1, 20 * 3600)
+	check(OnScreen("If no pick") and OnScreen(os.date("%a ", noPickAt)..ns.GuildWars:Clock(noPickAt)), "no pick by the deadline: 8 PM Eastern that evening, or the next")
 	cells[evening + 2 * 1800]._scripts.OnClick(cells[evening + 2 * 1800])
 	local setLabel = "Set "..os.date("%a ", evening + 3600)..ns.GuildWars:Clock(evening + 3600)
 	local set = Button(setLabel)

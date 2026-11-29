@@ -111,6 +111,8 @@ function Model:GetBountyInfo(bounty)
 	end
 	info.actions = actions
 	info.needsMe = info.mine and (info.state == STATE.CLAIMED or info.state == STATE.UNVERIFIED or info.state == STATE.OWED)
+	-- Other hunters whose witnessed claim ranks level with this one (Bounties:GetContest), for the poster to weigh
+	info.contest = info.mine and info.state == STATE.CLAIMED and Bounties:GetContest(bounty) or {}
 	return info
 end
 
@@ -177,6 +179,9 @@ function Model:GetDetail(info)
 	elseif state == STATE.CLAIMED then
 		local witnesses = #Bounties:GetWitnesses(info.claim)
 		tinsert(parts, format("%s claims it, %d witness%s", Hunter(), witnesses, witnesses == 1 and "" or "es"))
+		if info.contest and #info.contest > 0 then
+			tinsert(parts, Bounties:ContestText(info.contest))
+		end
 	elseif state == STATE.OWED then
 		tinsert(parts, info.mine and ("pay "..info.hunter) or (info.hunter.." earned it"))
 	elseif state == STATE.PAID then
@@ -428,6 +433,9 @@ function Model:GetMyClaims()
 				elseif not Bounties:ClaimCounts(claim, bounty) then
 					-- Never one this client files: a claim not on the bounty's target, a second one, or a kill outside it
 					item.label, item.color, item.order, item.finished = "Not counted", C.faint, 2, true
+				elseif level == 2 and winner and winner.id ~= claim.id and private.LostOnlyByTie(claim, winner) then
+					-- Level with the claim the bounty goes to: the same kind of witness of the same death, and it lost on its id
+					item.label, item.color, item.order = "Contested", C.amber, 1
 				elseif level > 0 and winner and winner.id ~= claim.id then
 					item.label, item.color, item.order, item.finished = "Beaten", C.faint, 2, true
 				elseif level == 0 then
@@ -452,6 +460,17 @@ function Model:GetMyClaims()
 		return a.t > b.t
 	end)
 	return items
+end
+
+---Whether one witnessed claim lost to the bounty's claim only by the tie-break: the poster hasn't decided, and both rank
+---level (Bounties:GetWitnessRank).
+function private.LostOnlyByTie(claim, winner)
+	if Bounties:GetClaimLevel(winner) ~= 2 then
+		return false
+	end
+	local tier, at = Bounties:GetWitnessRank(claim)
+	local winnerTier, winnerAt = Bounties:GetWitnessRank(winner)
+	return tier == winnerTier and at == winnerAt
 end
 
 ---Totals for the summary tiles.

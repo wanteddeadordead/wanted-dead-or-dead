@@ -12477,6 +12477,57 @@ end)()
 	local quiet = Live("claim", "Honest Hunter", { bounty = bQ.id, kill = "Honest Hunter:0", victim = "Player-9-CRQ", zone = "Durotar", killT = t0 + 500 }, t0 + 501)
 	Death("Cr Bystander", "Player-9-CRQ", t0 + 501)
 	check(B:GetClaimLevel(quiet) == 2, "a death naming no killer witnesses when nothing names another")
+	-- Ranking witnessed claims: a witness naming the hunter first, then the backing death's own time, never the claimant's
+	-- kill time. A copy of the honest claim, 29 s earlier, on the same bystander's record (nothing names anyone): the two
+	-- rest on the same death, so the lower claim id takes it and the poster is told it's contested
+	local bT = Live("bounty", "Cr Poster", { target = "Player-9-CRT", targetName = "Cr Tie", amount = 5000 }, t0)
+	local tieHonest = Live("claim", "Honest Hunter", { bounty = bT.id, kill = "Honest Hunter:0", victim = "Player-9-CRT", zone = "Durotar", killT = t0 + 500 }, t0 + 501)
+	Death("Cr Bystander", "Player-9-CRT", t0 + 500)
+	local tieCopy = Live("claim", "Aa Copier", { bounty = bT.id, kill = "Aa Copier:0", victim = "Player-9-CRT", zone = "Durotar", killT = t0 + 471 }, t0 + 600)
+	check(B:GetWinningClaim(bT) == tieCopy, "a tie on the same backing death goes to the lower claim id on every client")
+	local contest = B:GetContest(bT)
+	check(#contest == 1 and contest[1] == "Honest Hunter" and B:ContestText(contest) == "Honest Hunter also claims this kill. Open the death page before you confirm.",
+		"and the poster is told who else claims it: "..tostring(B:ContestText(contest)))
+	check(B:ContestText({ "A", "B", "C", "D" }) == "A, B and 2 more also claim this kill. Open the death page before you confirm." and B:ContestText({}) == nil,
+		"up to two names, then how many more")
+	-- With a witness naming the honest hunter, theirs ranks first whatever the ids and kill times
+	local bW = Live("bounty", "Cr Poster", { target = "Player-9-CRW", targetName = "Cr Named", amount = 5000 }, t0)
+	local namedHonest = Live("claim", "Honest Hunter", { bounty = bW.id, kill = "Honest Hunter:0", victim = "Player-9-CRW", zone = "Durotar", killT = t0 + 500 }, t0 + 501)
+	Death("Cr Party", "Player-9-CRW", t0 + 500, { killer = "Player-9-HONEST", killerName = "Honest Hunter" })
+	-- An alt's death naming nobody, outside the honest witness's window, backs the copier's earlier claim: it still ranks
+	-- below a claim a witness names
+	Death("Aa Alt", "Player-9-CRW", t0 + 469)
+	local altCopy = Live("claim", "Aa Copier", { bounty = bW.id, kill = "Aa Copier:0", victim = "Player-9-CRW", zone = "Durotar", killT = t0 + 469 }, t0 + 600)
+	check(B:GetClaimLevel(altCopy) == 2 and B:GetWinningClaim(bW) == namedHonest and #B:GetContest(bW) == 0,
+		"a claim a witness names beats one only an alt's nameless record backs, and nothing is contested")
+	-- Among nameless backings the earlier death wins, not the earlier kill time a claimant writes
+	local bE = Live("bounty", "Cr Poster", { target = "Player-9-CRE", targetName = "Cr Early", amount = 5000 }, t0)
+	Death("Cr Bystander", "Player-9-CRE", t0 + 300)
+	local byDeath = Live("claim", "Zz Hunter", { bounty = bE.id, kill = "Zz Hunter:0", victim = "Player-9-CRE", zone = "Durotar", killT = t0 + 300 }, t0 + 301)
+	Death("Cr Other", "Player-9-CRE", t0 + 360)
+	local byKillT = Live("claim", "Aa Copier", { bounty = bE.id, kill = "Aa Copier:0", victim = "Player-9-CRE", zone = "Durotar", killT = t0 + 331 }, t0 + 400)
+	check(B:GetWinningClaim(bE) == byDeath, "the claim backed by the earlier death wins")
+	-- The poster's row and the Confirm box name the other claimant; our own claim that lost only on the tie reads Contested
+	local bM = Live("bounty", "Cr Poster", { target = "Player-9-CRM", targetName = "Cr Mine", amount = 5000 }, t0)
+	Death("Cr Bystander", "Player-9-CRM", t0 + 700)
+	local myTied = S:NewRecord("claim", { bounty = bM.id, kill = me..":0", victim = "Player-9-CRM", zone = "Durotar", killT = t0 + 700 })
+	Live("claim", "Aa Copier", { bounty = bM.id, kill = "Aa Copier:0", victim = "Player-9-CRM", zone = "Durotar", killT = t0 + 690 }, t0 + 800)
+	local tiedLabel
+	for _, item in ipairs(M:GetMyClaims()) do
+		if item.claim == myTied then tiedLabel = item.label end
+	end
+	check(tiedLabel == "Contested", "our claim that lost only by the tie reads Contested, not Beaten: "..tostring(tiedLabel))
+	local ownTie = S:NewRecord("bounty", { target = "Player-9-CRO", targetName = "Cr Own", amount = 5000 })
+	Death("Cr Bystander", "Player-9-CRO", ownTie.t)
+	Live("claim", "Bb Hunter", { bounty = ownTie.id, kill = "Bb Hunter:0", victim = "Player-9-CRO", zone = "Durotar", killT = ownTie.t }, ownTie.t)
+	Live("claim", "Cc Hunter", { bounty = ownTie.id, kill = "Cc Hunter:0", victim = "Player-9-CRO", zone = "Durotar", killT = ownTie.t }, ownTie.t)
+	local tieInfo = M:GetBountyInfo(ownTie)
+	check(tieInfo.state == "claimed" and tieInfo.hunter == "Bb Hunter" and M:GetDetail(tieInfo):find("Cc Hunter also claims this kill", 1, true),
+		"the poster's row names the other claimant: "..M:GetDetail(tieInfo))
+	ns.Rows:DoAction("confirm", tieInfo)
+	check(lastDialog and lastDialog.onConfirm and lastDialog.text:find("Cc Hunter also claims this kill. Open the death page before you confirm.", 1, true),
+		"and so does the Confirm box: "..tostring(lastDialog and lastDialog.text))
+	lastDialog = nil
 	-- (c) No witness at all: a lone claim on another victim doesn't beat a lone claim on the target, however early
 	local b4 = Live("bounty", "Cr Poster", { target = "Player-9-CR4", targetName = "Cr Four", amount = 5000 }, t0)
 	local lone = Live("claim", "Lone Hunter", { bounty = b4.id, kill = "Lone Hunter:0", victim = "Player-9-CR4", zone = "Durotar", killT = t0 + 500 }, t0 + 501)

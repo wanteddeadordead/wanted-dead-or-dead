@@ -1102,17 +1102,23 @@ function private.WaitingClaim(bounty)
 end
 
 ---Whether a claim is about the bounty's own target, so nothing in a prompt rests on GetWinningClaim alone: the victim
----is the target, or on a guild bounty the claim says the victim was in that guild and a death record held for its death
----says so too.
+---is the target, or on a guild bounty the claim says the victim was in that guild. For a banner (strict) a guild claim
+---also needs a death record held for its death that says so too; for listing it doesn't, as the record may simply not have
+---reached us.
 ---@param claim table
 ---@param bounty table
+---@param strict boolean?
 ---@return boolean
-function private.TargetMatches(claim, bounty)
+function private.TargetMatches(claim, bounty, strict)
 	local guild = bounty.data.guild
 	if type(guild) ~= "string" then
 		return type(bounty.data.target) == "string" and claim.data.victim == bounty.data.target
 	end
-	if claim.data.victimGuild ~= guild or type(claim.data.deathId) ~= "string" then
+	if claim.data.victimGuild ~= guild then
+		return false
+	elseif not strict then
+		return true
+	elseif type(claim.data.deathId) ~= "string" then
 		return false
 	end
 	for death in Store:Iterator("death") do
@@ -1236,7 +1242,7 @@ function private.Flush()
 		if bounty and bounty.kind == "bounty" and bounty.origin == Store:GetOrigin() and not announced[id] then
 			claim, level = private.WaitingClaim(bounty)
 		end
-		if not claim or level ~= 2 and level ~= 1 or not private.TargetMatches(claim, bounty) then
+		if not claim or level ~= 2 and level ~= 1 or not private.TargetMatches(claim, bounty, true) then
 			queue[id] = nil
 		elseif level == 1 then
 			-- Nobody else recorded the death (yet): never a banner, but its witness may be a moment behind it

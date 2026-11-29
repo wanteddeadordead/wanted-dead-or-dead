@@ -439,7 +439,7 @@ function private.OnMailShow()
 	C_Timer.After(MAIL_DELAY_SECONDS, function() private.TryMailBox(visit, false) end)
 end
 
----The next payment owed, oldest first, else (unless payOnly) the next claim to decide.
+---The next payment owed, oldest first, else (unless payOnly) the next claim to decide that another player's record backs.
 ---@param payOnly boolean?
 ---@return table? item from Bounties:GetWaiting
 function private.NextMailItem(payOnly)
@@ -448,7 +448,11 @@ function private.NextMailItem(payOnly)
 		if item.pay then
 			return item
 		end
-		decide = decide or item
+		-- A claim nobody else saw is listed at login and on its row, not pressed at every mailbox: one account could
+		-- otherwise raise a box each visit with claim after claim it made up
+		if not item.unverified then
+			decide = decide or item
+		end
 	end
 	return not payOnly and decide or nil
 end

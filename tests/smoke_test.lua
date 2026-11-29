@@ -22008,6 +22008,26 @@ print("wanted smoke: report answers checks pass")
 	end
 	check(logged, "the debug log names the witness's killer and the claim's hunter")
 	ClearWaiting()
+	-- One account's unwitnessed claims, disputed one after another: no mailbox box for any of them. They are
+	-- listed at login and on the row
+	local nagB = ns.Bounties:Post("Player-8-NAGT", "Nag Target", 50000)
+	local mailBoxes, listedLone = 0, 0
+	for i = 1, 5 do
+		clock = clock + 100
+		local c = Relay("Lone Griefer", i, "claim", { bounty = nagB.id, kill = "Lone Griefer:k"..i, victim = "Player-8-NAGT", victimName = "Nag Target", deathId = "nag"..i, killT = clock - 10 }, clock)
+		Drain()
+		for _, item in ipairs(Waiting()) do if item.claim == c and item.unverified then listedLone = listedLone + 1 end end
+		lastDialog = nil
+		Fire("MAIL_SHOW")
+		Drain()
+		if lastDialog and lastDialog.title == "Wanted: a claim waits for you" then mailBoxes = mailBoxes + 1 end
+		Fire("MAIL_CLOSED")
+		ns.Bounties:Decide(c, true)
+		Drain()
+	end
+	check(mailBoxes == 0 and listedLone == 5, "unwitnessed claims raise no mailbox box but are listed: "..mailBoxes.." boxes, "..listedLone.." listed")
+	lastDialog = nil
+	ClearWaiting()
 	-- A box left up after the payment went another way fills in nothing
 	ClearWaiting()
 	local _, cs = Claimed("Stale Payee", "Stale Target", 5000)

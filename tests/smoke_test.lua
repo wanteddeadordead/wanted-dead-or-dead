@@ -21948,6 +21948,33 @@ print("wanted smoke: report answers checks pass")
 	lastDialog = nil
 	Fire("MAIL_CLOSED")
 	ClearWaiting()
+	-- One rule everywhere: two hunters' claims on the same bystander's record tie. The reminders, the row and the boxes name
+	-- the same claim (the lower id), and the boxes say it's contested
+	clock = clock + 700
+	local tieB, tieA = Claimed("Tie Alpha", "Tie Target", 50000)
+	local tieZ = Relay("Tie Zulu", 1, "claim", { bounty = tieB.id, kill = "Tie Zulu:k1", victim = tieA.data.victim, victimName = "Tie Target", deathId = tieA.data.deathId, killT = tieA.data.killT - 20 }, clock)
+	Drain()
+	local tieItem
+	for _, item in ipairs(Waiting()) do if item.bounty == tieB then tieItem = item end end
+	check(tieZ and tieItem and tieItem.claim == tieA and ns.Model:GetBountyInfo(tieB).claim == tieA and ns.Bounties:GetWinningClaim(tieB) == tieA,
+		"the reminders and the row name the same claim")
+	check(tieItem.contested and not tieItem.unverified, "and mark it contested")
+	lastDialog = nil
+	Fire("MAIL_SHOW")
+	Drain()
+	check(lastDialog and lastDialog.text:find("Tie Alpha claims your 5g bounty on Tie Target (contested). Review it now?", 1, true), "the Review box says contested: "..tostring(lastDialog and lastDialog.text))
+	lastDialog = nil
+	Fire("MAIL_CLOSED")
+	-- The debug log says which killer name a witness gave and the hunter it was compared with
+	ns.Store:Merge(Sealed({ kind = "death", id = "Named Witness:1", origin = "Named Witness", seq = 1, prev = "0", t = tieA.data.killT,
+		data = { victim = tieA.data.victim, deathId = tieA.data.deathId, killer = "Player-8-TIEALPHA", killerName = "Tie Alpha" } }), "Named Witness")
+	ns.Bounties:GetWitnesses(tieA)
+	local logged
+	for _, line in ipairs(ns:GetLogLines(50)) do
+		if line:find("Named Witness's record of", 1, true) and line:find('names the killer "Tie Alpha"', 1, true) and line:find('is by "Tie Alpha": the same, it witnesses', 1, true) then logged = true end
+	end
+	check(logged, "the debug log names the witness's killer and the claim's hunter")
+	ClearWaiting()
 	-- A box left up after the payment went another way fills in nothing
 	ClearWaiting()
 	local _, cs = Claimed("Stale Payee", "Stale Target", 5000)

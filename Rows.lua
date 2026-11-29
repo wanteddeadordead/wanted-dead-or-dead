@@ -156,10 +156,11 @@ local CLAIM_HINTS = {
 	Disputed = "The poster says it didn't happen.",
 	Overdue = "Still unpaid 2 days after the claim.",
 	Contested = "Another bounty hunter claims the same kill, backed by the same witness. The poster decides whose it was.",
+	["Not counted"] = "This claim doesn't count for the bounty: it isn't on the bounty's target, or the kill was outside the bounty's time.",
 	Beaten = "Another bounty hunter got the kill first.",
 }
 -- The claims still waiting on the poster, whose tooltip also says when the poster was last seen
-local WAITING_LABELS = { Confirmed = true, Witnessed = true, Unverified = true, Overdue = true }
+local WAITING_LABELS = { Confirmed = true, Witnessed = true, Unverified = true, Overdue = true, Contested = true }
 
 ---When the poster last made a record this client holds, for a tooltip line: "Poster last active: 3 days ago", or nil
 ---when none is held.

@@ -795,6 +795,9 @@ function Bounties:GetWitnesses(claim)
 	for _, death in ipairs(private.DeathsOf(claim.data.victim)) do
 		local data = death.data
 		local names = private.NamesKiller(data)
+		if names and death.origin ~= claim.origin then
+			private.LogNamedKiller(death, claim)
+		end
 		-- A death naming someone else as the killer backs nothing for this claim, and takes nothing from it either: a
 		-- record naming anyone can be written by anyone. A copied claim on a bystander's record ranks below one a witness
 		-- names (GetWitnessRank)
@@ -871,6 +874,20 @@ function private.IndexDeath(death)
 		index.byVictim[victim] = ids
 	end
 	ids[#ids + 1] = death.id
+end
+
+---Says in the debug log, once per death and claim, which killer name a witness's record gave and the claim's hunter it
+---was compared with (an in-game check that the two are written alike: /wanted debug).
+function private.LogNamedKiller(death, claim)
+	private.loggedKillers = private.loggedKillers or {}
+	local key = death.id.."\0"..claim.id
+	if private.loggedKillers[key] then
+		return
+	end
+	private.loggedKillers[key] = true
+	Wanted:Log("Bounties: %s's record of %s's death names the killer %q (%s); claim %s is by %q: %s", tostring(death.origin),
+		tostring(death.data.victimName or death.data.victim), tostring(death.data.killerName), tostring(death.data.killer), claim.id,
+		tostring(claim.origin), private.NamesClaimant(death.data, claim) and "the same, it witnesses" or "not the same, it doesn't witness")
 end
 
 ---Whether a death record names a killer at all (by GUID or by name).
@@ -1297,45 +1314,15 @@ function Bounties:GetClaimTarget(claim, bounty)
 	return Store:CleanName(bounty.data.targetName) or Store:CleanName(claim.data.victimName) or "?"
 end
 
----The claim of a bounty that gets it among those a filter accepts, by GetWinningClaim's ordering: the poster's paid
----claim, else the confirmed one, else the witnessed one with the earliest kill, else the lone one with the earliest kill
----(each in its window, and only a claim that is its hunter's word). The reminders use it so a claim that wins the bounty
----but isn't about its target can't hide an honest one behind it.
----@param bounty table
----@param accept fun(claim: table): boolean
----@return table? claim
-function private.PickClaim(bounty, accept)
-	local paid, confirmed, witnessed, lone
-	for claim in Store:Iterator("claim") do
-		if claim.data.bounty == bounty.id and Store:Authority(claim) == "ok" and accept(claim) then
-			local level = Bounties:GetClaimLevel(claim)
-			if Wanted.Payments:GetForClaim(claim.id, true) then
-				paid = private.EarlierKill(paid, claim)
-			elseif level == 3 then
-				confirmed = private.EarlierKill(confirmed, claim)
-			elseif level > 0 and Bounties:IsInWindow(claim, bounty) then
-				if level == 2 then
-					witnessed = private.EarlierKill(witnessed, claim)
-				else
-					lone = private.EarlierKill(lone, claim)
-				end
-			end
-		end
-	end
-	return paid or confirmed or witnessed or lone
-end
-
----The claim a bounty of ours goes to when it's still waiting on us, for the reminders: the best claim about the bounty's
----target (PickClaim; a claim the poster confirmed or paid counts whatever it says), not paid, whichever of deciding or
----paying is left.
+---The claim a bounty of ours goes to when it's still waiting on us, for the reminders: the one that wins it
+---(GetWinningClaim, by the one rule the rows use too: ClaimCounts, then the poster's word, then the witness ranking), not
+---paid, whichever of deciding or paying is left.
 ---@param bounty table
 ---@param strict boolean? a banner's check of the target (TargetMatches)
 ---@return table? claim
 ---@return number? level 1 or 2 (to decide), 3 (confirmed, to pay)
 function private.WaitingClaim(bounty, strict)
-	local claim = private.PickClaim(bounty, function(c)
-		return private.TargetMatches(c, bounty) or Bounties:GetClaimLevel(c) == 3
-	end)
+	local claim = Bounties:GetWinningClaim(bounty)
 	if not claim or Store:IsTest(claim) or Wanted.Payments:GetForClaim(claim.id) then
 		return nil
 	end
@@ -1390,7 +1377,7 @@ end
 
 ---What waits on this character as a poster, oldest first: a claim to confirm or dispute (pay = false) or a confirmed
 ---claim not paid yet (pay = true), one for each bounty at most (the claim that wins it).
----@return table[] items { claim, bounty, hunter, target, owed, pay, unverified, bannerable, t (the claim's), decidedAt (the confirm's, when pay) }
+---@return table[] items { claim, bounty, hunter, target, owed, pay, unverified, contested, bannerable, t (the claim's), decidedAt (the confirm's, when pay) }
 function Bounties:GetWaiting()
 	local me = Store:GetOrigin()
 	local items = {}
@@ -1407,6 +1394,7 @@ function Bounties:GetWaiting()
 					owed = Bounties:GetOwed(claim),
 					pay = level == 3,
 					unverified = level == 1, -- nobody else recorded the death
+					contested = level == 2 and #Bounties:GetContest(bounty) > 0, -- another hunter's claim ranks level with it
 					bannerable = level == 2 and private.TargetMatches(claim, bounty, true), -- what a banner would be for
 					t = claim.t,
 					decidedAt = decision and decision.t or claim.t,

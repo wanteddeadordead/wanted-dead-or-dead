@@ -146,8 +146,9 @@ counting began on that character, server seconds). Each rise of today's count (`
 `PLAYER_PVP_KILLS_CHANGED`) goes to `bg` in a battleground or arena or within a minute of leaving one, else to `world`.
 Nothing is counted for 30 seconds after a loading screen (until its timer has read the count again), from a count that
 was unreadable, from a rise of more than 25 at once, or from a first rise of more than 1 after a loading screen, an
-unreadable count or a daily reset. The minute after a battleground runs from the end of the loading screen out of it. Kills before `since` or not seen are in neither: the lifetime count less both. Never reset. A new
-top-level table: no migration.
+unreadable count or a daily reset. The minute after a battleground runs from the end of the loading screen out of it.
+Kills before `since` or not seen are in neither: the lifetime count less both. Never reset. A new top-level table: no
+migration.
 
 `WantedDB.duels` (from 1.20.0) is the duels the account's characters fought (`Duels.lua`), oldest first, at most 500
 (the oldest dropped). A new top-level table: no migration. Each is plain values:
@@ -389,8 +390,8 @@ at most once every six hours; `announced[bountyId] = { claim, t }` is the one cl
 that the banner and chat line told of (or the login box listed), at server time `t`. A bounty gets one banner, ever, so
 later claims on it raise nothing; at most 3 banners show per 10 minutes. An entry goes when its bounty is gone, not the
 character's, or settled (a claim confirmed or paid), and the table is cut to the newest 200 (`Bounties:PruneReminders`,
-at the login box). Made when missing; a malformed one is mended on the next read (`Bounties:GetReminderState`). No
-layout change: a new key.
+at the login box). Which claim a bounty's reminders name is the one its row shows (`Bounties:GetWinningClaim`). Made when
+missing; a malformed one is mended on the next read (`Bounties:GetReminderState`). A new top-level table: no migration.
 
 Challenges (from 1.5.0): the app's catch-up can carry `challenges = { t, day, dayEnds, weekEnds, hot, daily, weekly,
 allThreeBonus, me, ranks }`, worked out by wanteddeadordead.com: today's hot zones, the daily and weekly challenges, the

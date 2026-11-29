@@ -778,6 +778,8 @@ end
 ---@param claim table
 ---@return string[] origins
 ---@return boolean victimsOwn whether one of them is the victim's own record of the death naming the claim's killer
+---@return boolean named whether one of them names the claim's hunter as the killer (the rest name nobody)
+---@return number? backedAt the earliest backing death record's own time: of one naming the hunter, when there is one
 function Bounties:GetWitnesses(claim)
 	local witnesses = {}
 	local seen = {}
@@ -795,18 +797,25 @@ function Bounties:GetWitnesses(claim)
 			otherKiller = otherKiller or (private.NamesKiller(data) and not private.NamesClaimant(data, claim))
 		end
 	end
+	local namedAt, quietAt
 	for _, death in ipairs(deaths) do
 		-- A death naming no killer backs the claim only while no record of that death names someone else as the killer:
 		-- else a hunter could copy another's claim on the target and take their kill on a bystander's word
-		if private.NamesKiller(death.data) and private.NamesClaimant(death.data, claim) or not private.NamesKiller(death.data) and not otherKiller then
+		local names = private.NamesKiller(death.data)
+		if names and private.NamesClaimant(death.data, claim) or not names and not otherKiller then
 			if not seen[death.origin] then
 				seen[death.origin] = true
 				tinsert(witnesses, death.origin)
 			end
 			victimsOwn = victimsOwn or private.IsVictimsOwn(death, claim)
+			if names then
+				namedAt = min(namedAt or death.t, death.t)
+			else
+				quietAt = min(quietAt or death.t, death.t)
+			end
 		end
 	end
-	return witnesses, victimsOwn
+	return witnesses, victimsOwn, namedAt ~= nil, namedAt or quietAt
 end
 
 ---The death records of one victim, as Store:Iterator("death") would give them (in the order held, none altered), from an
@@ -1020,15 +1029,16 @@ function Bounties:DeathPageURL(claim)
 end
 
 ---The claim that gets the bounty. Once the poster has paid (by their own record) or confirmed one, that one: their decision stands, and
----nobody else is owed for the same bounty. Otherwise the earliest kill among witnessed claims that count (ClaimCounts:
----on its target, its kill while the bounty was open), and failing those (shown as unverified, owed
----nothing yet) among the rest that count. Every
+---nobody else is owed for the same bounty. Otherwise the first of the witnessed claims that count (ClaimCounts: on its
+---target, its kill while the bounty was open) by BetterWitnessed (a witness naming the hunter, then the earliest backing
+---death), and failing those (shown as unverified, owed nothing yet) the earliest kill among the rest that count. Every
 ---hunter can chase a bounty; whoever got the kill first wins it (ties go to the lower id, so every client agrees). A
 ---claim that isn't its hunter's word (Store:Authority) wins nothing.
 ---@param bounty table
 ---@return table? claim
 function Bounties:GetWinningClaim(bounty)
 	local paid, confirmed, witnessed, lone
+	local ranks = {} -- claim -> { tier, backedAt }, worked out once per claim
 	for claim in Store:Iterator("claim") do
 		-- A claim that doesn't count is passed over before its witnesses are looked up (a confirmed or paid one counts)
 		if claim.data.bounty == bounty.id and Store:Authority(claim) == "ok" and Bounties:ClaimCounts(claim, bounty) then
@@ -1040,7 +1050,7 @@ function Bounties:GetWinningClaim(bounty)
 				confirmed = private.EarlierKill(confirmed, claim)
 			elseif level > 0 then
 				if level == 2 then
-					witnessed = private.EarlierKill(witnessed, claim)
+					witnessed = private.BetterWitnessed(witnessed, claim, ranks)
 				else
 					lone = private.EarlierKill(lone, claim)
 				end
@@ -1048,6 +1058,87 @@ function Bounties:GetWinningClaim(bounty)
 		end
 	end
 	return paid or confirmed or witnessed or lone
+end
+
+---How a witnessed claim ranks (1.33.0): 2 when a witness names its hunter as the killer, else 1 (only deaths naming
+---nobody back it), and when, by the earliest backing death record's own time. The claim's own kill time only finds the
+---witness window: one written earlier gains nothing.
+---@param claim table
+---@return number tier
+---@return number backedAt
+function Bounties:GetWitnessRank(claim)
+	local _, _, named, backedAt = Bounties:GetWitnesses(claim)
+	return named and 2 or 1, backedAt or private.KillTime(claim)
+end
+
+---Whichever of two witnessed claims (the first may be nil) ranks first: a witness naming its hunter, then the earlier
+---backing death, then the lower id (so every client picks the same one when both rest on the same death: GetContest).
+function private.BetterWitnessed(best, claim, ranks)
+	local function Rank(c)
+		ranks[c] = ranks[c] or { Bounties:GetWitnessRank(c) }
+		return ranks[c][1], ranks[c][2]
+	end
+	if not best then
+		return claim
+	end
+	local tier, at = Rank(claim)
+	local bestTier, bestAt = Rank(best)
+	if tier ~= bestTier then
+		return tier > bestTier and claim or best
+	elseif at ~= bestAt then
+		return at < bestAt and claim or best
+	end
+	return claim.id < best.id and claim or best
+end
+
+---The other hunters whose witnessed claim on a bounty ranks level with the one it goes to (GetWinningClaim): the same
+---kind of witness and the same backing death, so nothing tells whose kill it was and the lower claim id won. Only while
+---the poster hasn't decided: one name per hunter, sorted.
+---@param bounty table
+---@return string[] origins
+function Bounties:GetContest(bounty)
+	local winner = Bounties:GetWinningClaim(bounty)
+	local others = {}
+	if not winner or Bounties:GetClaimLevel(winner) ~= 2 then
+		return others
+	end
+	local tier, at = Bounties:GetWitnessRank(winner)
+	local seen = { [winner.origin] = true }
+	for claim in Store:Iterator("claim") do
+		if claim.data.bounty == bounty.id and not seen[claim.origin] and Store:Authority(claim) == "ok" and Bounties:ClaimCounts(claim, bounty)
+			and Bounties:GetClaimLevel(claim) == 2 then
+			local otherTier, otherAt = Bounties:GetWitnessRank(claim)
+			if otherTier == tier and otherAt == at then
+				seen[claim.origin] = true
+				tinsert(others, claim.origin)
+			end
+		end
+	end
+	sort(others)
+	return others
+end
+
+---The poster's warning for a contested claim: "<Name> also claims this kill. Open the death page before you confirm.",
+---up to two names, then "and N more". nil when nobody else does.
+---@param others string[] origins (GetContest)
+---@return string?
+function Bounties:ContestText(others)
+	if #others == 0 then
+		return nil
+	end
+	local names = {}
+	for i = 1, min(#others, 2) do
+		names[i] = Store:CleanName(others[i]) or "?"
+	end
+	local who
+	if #others == 1 then
+		who = names[1].." also claims"
+	elseif #others == 2 then
+		who = names[1].." and "..names[2].." also claim"
+	else
+		who = format("%s, %s and %d more also claim", names[1], names[2], #others - 2)
+	end
+	return who.." this kill. Open the death page before you confirm."
 end
 
 ---When a claim's kill was: its killT, or the claim's own time when that isn't a number (older claims have none).

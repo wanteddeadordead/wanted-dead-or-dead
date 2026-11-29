@@ -154,6 +154,7 @@ local CLAIM_HINTS = {
 	Unverified = "Nobody else saw it. Waiting for the poster.",
 	Disputed = "The poster says it didn't happen.",
 	Overdue = "Confirmed over 2 days ago and still unpaid.",
+	Contested = "Another bounty hunter claims the same kill, backed by the same witness. The poster decides whose it was.",
 	Beaten = "Another bounty hunter got the kill first.",
 }
 
@@ -222,6 +223,10 @@ function Rows:ShowBountyTooltip(row, info)
 		local witnesses = Bounties:GetWitnesses(info.claim)
 		GameTooltip:AddLine(#witnesses > 0 and ("Seen by "..table.concat(witnesses, ", ")) or "Nobody else saw the kill", C.muted[1], C.muted[2], C.muted[3], true)
 		Reputation:AddTrustLines("Bounty hunter trust", Reputation:GetHunterTrust(Reputation:GetTally(info.hunter)))
+		local contest = info.contest and Bounties:ContestText(info.contest)
+		if contest then
+			GameTooltip:AddLine(contest, C.amber[1], C.amber[2], C.amber[3], true)
+		end
 		if Wanted.Proof:Get(info.claim.id) then
 			GameTooltip:AddLine(format("%s's client saved a screenshot of the kill. Ask for it in the bounty's post in %s on the WoW: Forever [PvP] Discord.", info.hunter, Wanted.Proof.DISCORD_CHANNEL), C.green[1], C.green[2], C.green[3], true)
 		end
@@ -331,6 +336,10 @@ function Rows:DoAction(action, info)
 		end
 		local warnings = Bounties:GetClaimWarnings(info.claim)
 		local caution = #warnings > 0 and ("\n\n"..Theme:Colorize("Before you pay: "..table.concat(warnings, " "), C.amber)) or ""
+		local contest = info.contest and Bounties:ContestText(info.contest)
+		if contest then
+			caution = caution.."\n\n"..Theme:Colorize(contest, C.amber)
+		end
 		W:Dialog({
 			title = "Confirm the kill",
 			text = format("You agree %s killed %s, and you owe them %s.%s%s\n\nEvery record of this death:",

@@ -408,7 +408,8 @@ function private.TryLoginBox()
 	-- The box tells of every claim to decide: no banner for them as well
 	local lines = {}
 	for i, item in ipairs(items) do
-		if not item.pay then
+		-- Only a claim a banner would have been for uses up the bounty's one banner
+		if item.bannerable then
 			Bounties:MarkAnnounced(item.bounty, item.claim)
 		end
 		if i <= LOGIN_LINES then

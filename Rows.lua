@@ -323,7 +323,7 @@ function Rows:DoAction(action, info)
 		if (info.targetGuid and victim ~= info.targetGuid) or (info.guild and info.claim.data.victimGuild and info.claim.data.victimGuild ~= info.guild) then
 			W:Dialog({
 				title = "Not this bounty's kill",
-				text = format("%s's claim says they killed %s, not %s, so it doesn't claim this bounty. Dispute it if you think it's false.",
+				text = format("%s's claim says they killed %s, not %s, so it doesn't claim this bounty and there's nothing to confirm.",
 					info.hunter, Theme:Plain(Store:CleanName(info.claim.data.victimName) or victim or "?"), info.guild and ("a member of <"..Theme:Plain(info.guild)..">") or Theme:Plain(info.targetName or "?")),
 				confirmLabel = "Close",
 			})

@@ -588,7 +588,7 @@ function Bounties:Decide(claim, disputed)
 	if not bounty or bounty.origin ~= Store:GetOrigin() then
 		return false
 	end
-	Bounties:GetReminderState().announced[claim.id] = nil
+	Bounties:GetReminderState().announced[claim.data.bounty] = nil
 	Store:NewRecord("confirm", { claim = claim.id, disputed = disputed or nil })
 	if disputed then
 		Store:NewRecord("mark", { about = claim.origin, category = "disputed claim", evidence = claim.id })
@@ -1039,7 +1039,7 @@ local BANNER_SECONDS = 5
 local RETRY_SECONDS = 5
 
 ---This character's saved reminder state (WantedDB.reminders, docs/DATA.md): { askedAt = server time the login box was
----last shown, announced = { [claim id] = true } }. Made when missing or malformed.
+---last shown, announced = { [bounty id] = claim id } }. Made when missing or malformed.
 ---@return table
 function Bounties:GetReminderState()
 	local db = Wanted.db
@@ -1093,6 +1093,19 @@ function private.WaitingClaim(bounty)
 	end
 	local level = Bounties:GetClaimLevel(claim)
 	return level >= 1 and claim or nil, level
+end
+
+---Whether a claim is still the one waiting on us for a bounty of ours, and at what level: 1 or 2 (to decide), 3 (to
+---pay). nil when it is decided, paid, beaten or not on one of our bounties.
+---@param claim table
+---@return number?
+function Bounties:GetWaitingLevel(claim)
+	local bounty = type(claim.data.bounty) == "string" and Store:Get(claim.data.bounty)
+	if not bounty or bounty.kind ~= "bounty" or bounty.origin ~= Store:GetOrigin() then
+		return nil
+	end
+	local winner, level = private.WaitingClaim(bounty)
+	return winner == claim and level or nil
 end
 
 ---What waits on this character as a poster, oldest first: a claim to confirm or dispute (pay = false) or a confirmed
@@ -1178,6 +1191,12 @@ function private.Flush()
 	if not queue or not next(queue) then
 		return
 	end
+	-- Before any claim is read: a fight or an instance is no time for the work, and what's queued waits
+	-- The login box tells of it when it is about to show (Payments:IsLoginBoxPending)
+	if not Bounties:CanInterrupt() or Wanted.Payments:IsLoginBoxPending() then
+		private.FlushLater(RETRY_SECONDS)
+		return
+	end
 	local announced = Bounties:GetReminderState().announced
 	local oldest, oldestBounty
 	for id in pairs(queue) do
@@ -1186,7 +1205,7 @@ function private.Flush()
 		if bounty and bounty.kind == "bounty" and bounty.origin == Store:GetOrigin() then
 			claim, level = private.WaitingClaim(bounty)
 		end
-		if not claim or level == 3 or announced[claim.id] then
+		if not claim or level == 3 or not private.IsNews(announced[id], claim, level) then
 			queue[id] = nil
 		elseif not oldest or claim.t < oldest.t or (claim.t == oldest.t and claim.id < oldest.id) then
 			oldest, oldestBounty = claim, bounty
@@ -1195,17 +1214,35 @@ function private.Flush()
 	if not oldest then
 		return
 	end
-	-- The login box tells of it when it is about to show (Payments:IsLoginBoxPending)
-	if not Bounties:CanInterrupt() or Wanted.Payments:IsLoginBoxPending() then
-		private.FlushLater(RETRY_SECONDS)
-		return
-	end
-	announced[oldest.id] = true
+	announced[oldestBounty.id] = oldest.id
 	queue[oldestBounty.id] = nil
 	private.AnnounceWaiting(oldest, oldestBounty)
 	if next(queue) then
 		private.FlushLater(BANNER_SECONDS)
 	end
+end
+
+---Whether the claim winning a bounty is news, given the claim announced for it before (its id, or nil): the first claim
+---is; so is one after the poster decided on the one announced (it is forgotten then) or it is gone; a claim that beats
+---one still waiting is only when it is witnessed and the one announced was not. Otherwise a hunter filing claim after
+---claim, each with an earlier kill time, could set off a banner and a sound for every one.
+---@param previousId string?
+---@param claim table
+---@param level number
+---@return boolean
+function private.IsNews(previousId, claim, level)
+	if previousId == claim.id then
+		return false
+	end
+	local previous = previousId and Store:Get(previousId)
+	if not previous then
+		return true
+	end
+	local previousLevel = Bounties:GetClaimLevel(previous)
+	if previousLevel < 1 or previousLevel > 2 then
+		return true
+	end
+	return level == 2 and previousLevel < 2
 end
 
 ---Says a claim on one of our bounties is waiting: the banner with the important sound (it's money owed, so it shows
@@ -1224,12 +1261,12 @@ end
 function Bounties:PruneReminders()
 	local announced = Bounties:GetReminderState().announced
 	local me = Store:GetOrigin()
-	for id in pairs(announced) do
-		local claim = type(id) == "string" and Store:Get(id)
-		local bounty = claim and claim.kind == "claim" and Store:Get(claim.data.bounty)
-		local level = bounty and bounty.origin == me and Bounties:GetClaimLevel(claim)
-		if not level or level == 0 or level == 3 or Wanted.Payments:GetForClaim(id) then
-			announced[id] = nil
+	for bountyId, claimId in pairs(announced) do
+		local bounty = type(bountyId) == "string" and Store:Get(bountyId)
+		local claim = type(claimId) == "string" and Store:Get(claimId)
+		local level = bounty and bounty.origin == me and claim and claim.kind == "claim" and Bounties:GetClaimLevel(claim)
+		if not level or level == 0 or level == 3 or Wanted.Payments:GetForClaim(claimId) then
+			announced[bountyId] = nil
 		end
 	end
 end

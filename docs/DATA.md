@@ -374,7 +374,7 @@ kept a week, and a request that expired without an answer is dropped silently. N
 
 `WantedDB.reminders` (from 1.33.0) is `{ [character] = { askedAt, announced } }`, keyed by the character's record origin
 (`Store:GetOrigin()`): `askedAt` is the server time the login box (Your bounties need you) was last shown, so it comes
-at most once every six hours; `announced[claimId] = true` is each claim on one of the character's bounties the banner
+at most once every six hours; `announced[bountyId] = claimId` is the claim on each of the character's bounties the banner
 and chat line already told of, so a /reload or a second signature check doesn't tell again. A claim is dropped from it
 once it is decided (confirmed or disputed), paid, gone, or no longer on one of the character's bounties
 (`Bounties:PruneReminders`, at the login box). Made when missing; a malformed entry is mended on the next read

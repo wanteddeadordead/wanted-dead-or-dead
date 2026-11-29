@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.33.0] - 2026-11-29
+
 - Wanted now counts each character's honorable kills by where you earned them: in the world, or in battlegrounds and arenas. It counts from the day you install this version; kills from before, or made without Wanted running, are in neither. /wanted hksplit shows your numbers. The Wanted app sends them to wanteddeadordead.com for its World HKs ladder (needs a Wanted app that reads them).
 - When a hunter claims one of your bounties, a banner with a sound says so (Your bounty was claimed), with a chat line naming the hunter, the amount and the target. It comes once per bounty (once more each time you dispute the claim it was for), at most three in ten minutes, and only for a claim on the bounty's target that another player's record of the death backs up. It waits out a fight, an instance and Wanted's own dialog boxes.
 - At your first login of a session, about 20 seconds in, one box lists what waits on you as a poster: claims to confirm or dispute (marked unverified when nobody else saw the kill) and payments you owe, oldest first (three, then how many more). Open Your bounties or Later; it comes at most once every six hours per character.

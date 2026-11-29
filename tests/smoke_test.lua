@@ -19271,14 +19271,14 @@ end)()
 	check(selectedEntry == "settings" and ns.UI:IsShown("settings"), "Settings opens as its own entry")
 	ns.db.settings.lastPage = "settings"
 end)()
--- What's new 1.32.0, the newest, takes the default sign-off: the maintainers' line under the note
+-- What's new 1.33.0, the newest, takes the default sign-off: the maintainers' line under the note
 ;(function()
 	local N = ns.WhatsNew
 	N:Show()
 	local body = _G.WantedWhatsNewFrame and _G.WantedWhatsNewFrame.body
 	local text = body and body._text or ""
 	local note = ns.WHATS_NEW[1]
-	check(note.version == "1.32.0" and note.signed == nil and not text:find("aka", 1, true), "1.32.0's note uses the default sign-off")
+	check(note.version == "1.33.0" and note.signed == nil and not text:find("aka", 1, true), "1.33.0's note uses the default sign-off")
 	check(text:find("The maintainers of Wanted", 1, true), "with the maintainers' line under it")
 	_G.WantedWhatsNewFrame:Hide()
 end)()

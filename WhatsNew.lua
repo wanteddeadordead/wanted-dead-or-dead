@@ -16,6 +16,17 @@ local private = {}
 -- who hasn't seen it, under the newest notes, even when they skipped it.
 Wanted.WHATS_NEW = {
 	{
+		version = "1.33.0",
+		note = "Bounties now remind the poster when a claim is waiting or a payment is owed, and only a kill of the "
+			.."bounty's target can claim it. Wanted also counts your honorable kills in the world and in battlegrounds.",
+		lines = {
+			"A claim on your bounty shows a banner; your first login lists what waits in Your bounties.",
+			"At a mailbox, Fill in the mail pays the hunter you owe. Pay this way so it is tracked.",
+			"Paid by trade or from an alt? Press I already paid in the Pay box.",
+			"/wanted hksplit shows your world and battleground honorable kills, counted from today.",
+		},
+	},
+	{
 		version = "1.32.0",
 		note = "When the developers answer a report you sent, the game now tells you and shows the answer. "
 			.."You reply on the website.",

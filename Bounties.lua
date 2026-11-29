@@ -1288,12 +1288,17 @@ function private.Flush()
 		end
 	end
 	if oldest then
+		-- No slot free: it stays queued, unmarked, and shows when one frees
+		local wait = private.BannerWait()
+		if wait > 0 then
+			private.FlushLater(max(wait, RETRY_SECONDS))
+			return
+		end
 		-- One banner for a bounty, ever: the claims that follow are in the login box
 		Bounties:MarkAnnounced(oldestBounty, oldest)
 		queue[oldestBounty.id] = nil
-		if private.TakeBannerSlot() then
-			private.AnnounceWaiting(oldest, oldestBounty)
-		end
+		private.TakeBannerSlot()
+		private.AnnounceWaiting(oldest, oldestBounty)
 	end
 	if waitAgain or next(queue) then
 		private.FlushLater(oldest and BANNER_SECONDS or WITNESS_RETRY_SECONDS)
@@ -1307,8 +1312,8 @@ function Bounties:MarkAnnounced(bounty, claim)
 	Bounties:GetReminderState().announced[bounty.id] = { claim = claim.id, t = GetServerTime() }
 end
 
----Whether another banner may show: at most BANNER_CAP in BANNER_CAP_SECONDS.
-function private.TakeBannerSlot()
+---Banners shown in the last BANNER_CAP_SECONDS (GetTime values), oldest first.
+function private.RecentBanners()
 	local now = GetTime()
 	local recent = {}
 	for _, at in ipairs(private.bannerTimes or {}) do
@@ -1317,11 +1322,22 @@ function private.TakeBannerSlot()
 		end
 	end
 	private.bannerTimes = recent
-	if #recent >= BANNER_CAP then
-		return false
+	return recent
+end
+
+---How long until another banner may show: 0 when one may now (at most BANNER_CAP in BANNER_CAP_SECONDS).
+---@return number seconds
+function private.BannerWait()
+	local recent = private.RecentBanners()
+	if #recent < BANNER_CAP then
+		return 0
 	end
-	tinsert(recent, now)
-	return true
+	return recent[#recent - BANNER_CAP + 1] + BANNER_CAP_SECONDS - GetTime()
+end
+
+---Counts a banner shown now against the cap.
+function private.TakeBannerSlot()
+	tinsert(private.RecentBanners(), GetTime())
 end
 
 ---Says a claim on one of our bounties is waiting: the banner with the important sound (it's money owed, so it shows

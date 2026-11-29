@@ -596,6 +596,32 @@ function Bounties:Decide(claim, disputed)
 	return true
 end
 
+---Says, as the poster, that a confirmed claim of ours was paid another way (a trade, mail from another character), or
+---takes that back (said false). It is the poster's own confirm record carrying said: every version reads the poster's
+---latest confirm as their decision, so 1.32.1 and the server see the claim confirmed and still owed, never paid; this one
+---stops the reminders for it (SaysPaid). Nothing that measures trust or money counts it: only a payment record pays. Only
+---while no payment record pays the claim.
+---@param claim table
+---@param said boolean
+---@return boolean ok
+function Bounties:SayPaid(claim, said)
+	local bounty = Store:Get(claim.data.bounty)
+	if not bounty or bounty.origin ~= Store:GetOrigin() or Bounties:GetClaimLevel(claim) ~= 3 or Wanted.Payments:GetForClaim(claim.id) then
+		return false
+	end
+	Store:NewRecord("confirm", { claim = claim.id, said = said and true or nil })
+	return true
+end
+
+---Whether the poster says a confirmed claim was paid another way: their latest decision on it is a confirm saying so
+---(GetDecision: only their own word counts, so one in anybody else's name is ignored).
+---@param claim table
+---@return boolean
+function Bounties:SaysPaid(claim)
+	local decision = Bounties:GetDecision(claim)
+	return decision ~= nil and not decision.data.disputed and decision.data.said == true
+end
+
 ---Finds who a typed name means: the current target if it matches, else a player the addon has seen.
 ---@param name string
 ---@return string? guid
@@ -1341,7 +1367,8 @@ end
 ---@return number? level 1 or 2 (to decide), 3 (confirmed, to pay)
 function private.WaitingClaim(bounty, strict)
 	local claim = Bounties:GetWinningClaim(bounty)
-	if not claim or Store:IsTest(claim) or Wanted.Payments:GetForClaim(claim.id) then
+	-- Paid, or the poster says it was paid another way: nothing left to remind them of
+	if not claim or Store:IsTest(claim) or Wanted.Payments:GetForClaim(claim.id) or Bounties:SaysPaid(claim) then
 		return nil
 	end
 	-- The death record is looked for in the one claim picked, not in every claim

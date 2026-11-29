@@ -1130,6 +1130,21 @@ local function CreateDialog()
 	frame.cancel:SetPoint("BOTTOMRIGHT", frame, "BOTTOM", -8, 16)
 	frame.confirm = W:Button(frame, "OK", "primary", 100, 27)
 	frame.confirm:SetPoint("BOTTOMLEFT", frame, "BOTTOM", 8, 16)
+	-- A third answer between them, when the dialog has one (options.extra)
+	frame.extra = W:Button(frame, "", "secondary", 120, 27)
+	frame.extra:SetPoint("BOTTOM", frame, "BOTTOM", 0, 16)
+	frame.extra:Hide()
+	frame.extra:SetScript("OnClick", function()
+		if frame.decided then
+			return
+		end
+		local extra = frame.options.extra
+		frame.decided = true
+		blocker:Hide()
+		if extra and extra.onClick then
+			extra.onClick()
+		end
+	end)
 	-- Only the Cancel button is Cancel. Closed any other way (Escape, the game closing every window when control is
 	-- lost to a fear or a flight, the main window closing under it) it's dismissed with no answer: onClose, if any.
 	frame.cancel:SetScript("OnClick", function()
@@ -1263,6 +1278,7 @@ end
 ---(of a multiline box, default 255), newLines (Enter in a multiline box starts a new line rather than confirming), tip = { title, body } (the box's tooltip: how to copy what's in it) }, over (a window to centre on, rather than the Wanted window or the screen), width
 ---(of the dialog, default 390), choice = { label, items = { { key, label } }, selected } (a dropdown above the input),
 ---confirmLabel, confirmStyle, validate(value) -> err?, onConfirm(value, chosen key), onCancel (the Cancel button only),
+---extra = { label, onClick } (a third button between Cancel and Confirm),
 ---cancelFirst (onCancel runs before the dialog hides, the first thing the click does, and returning false turns the click down; for a reload),
 ---onShow (called once the dialog is actually up: not while it waits behind another, never if it is dropped),
 ---onClose (closed with no answer: Escape, the game closing its windows, the main window closing)
@@ -1326,6 +1342,18 @@ function W:Dialog(options)
 	frame.confirm:SetText(options.confirmLabel or "OK")
 	frame.cancel:SetText(options.cancelLabel or "Cancel")
 	frame.confirm:SetStyle(options.confirmStyle == "danger" and "danger" or (options.confirmStyle or "primary"))
+	-- Three buttons: Cancel, the third answer in the middle, Confirm; else the two either side of the middle
+	frame.extra:SetShown(options.extra ~= nil)
+	frame.extra:SetText(options.extra and options.extra.label or "")
+	frame.cancel:ClearAllPoints()
+	frame.confirm:ClearAllPoints()
+	if options.extra then
+		frame.cancel:SetPoint("BOTTOMRIGHT", frame.extra, "BOTTOMLEFT", -8, 0)
+		frame.confirm:SetPoint("BOTTOMLEFT", frame.extra, "BOTTOMRIGHT", 8, 0)
+	else
+		frame.cancel:SetPoint("BOTTOMRIGHT", frame, "BOTTOM", -8, 16)
+		frame.confirm:SetPoint("BOTTOMLEFT", frame, "BOTTOM", 8, 16)
+	end
 	frame:SetWidth(options.width or DIALOG_WIDTH)
 	frame.input:ClearAllPoints()
 	frame.areaBox:Hide()

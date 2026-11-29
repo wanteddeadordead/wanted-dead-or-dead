@@ -24,6 +24,7 @@ local ACTION_BUTTONS = {
 	dispute = { label = "Dispute", style = "danger", tip = "Say the claim is false. It goes on the bounty hunter's record and the bounty opens again." },
 	deathpage = { label = "Death page", style = "ghost", tip = "The address of every record of this death on wanteddeadordead.com, to copy into a browser." },
 	pay = { label = "Pay", style = "primary", tip = "Fill in a mail to the bounty hunter at a mailbox. You check it and press Send." },
+	unsay = { label = "Not paid", style = "ghost", tip = "I have not paid after all: Wanted reminds you to pay again." },
 }
 local ROW_HEIGHT = 50
 Rows.HEIGHT = ROW_HEIGHT
@@ -158,9 +159,10 @@ local CLAIM_HINTS = {
 	Contested = "Another bounty hunter claims the same kill, backed by the same witness. The poster decides whose it was.",
 	["Not counted"] = "This claim doesn't count for the bounty: it isn't on the bounty's target, or the kill was outside the bounty's time.",
 	Beaten = "Another bounty hunter got the kill first.",
+	["Poster says it was paid"] = "Check your mail and trades. If nothing arrived, tell the poster.",
 }
 -- The claims still waiting on the poster, whose tooltip also says when the poster was last seen
-local WAITING_LABELS = { Confirmed = true, Witnessed = true, Unverified = true, Overdue = true, Contested = true }
+local WAITING_LABELS = { Confirmed = true, Witnessed = true, Unverified = true, Overdue = true, Contested = true, ["Poster says it was paid"] = true }
 
 ---When the poster last made a record this client holds, for a tooltip line: "Poster last active: 3 days ago", or nil
 ---when none is held.
@@ -361,7 +363,7 @@ function Rows:DoAction(action, info, after)
 		end
 		W:Dialog({
 			title = "Confirm the kill",
-			text = format("You agree %s killed %s, and you owe them %s.%s%s\n\nEvery record of this death:",
+			text = format("You agree %s killed %s, and you owe them %s. Pay at a mailbox with Fill in the mail, so the payment is tracked.%s%s\n\nEvery record of this death:",
 				info.hunter, killed, Theme:Money(info.owed), caution,
 				Wanted.Proof:Get(info.claim.id) and format("\n\n%s has a screenshot of the kill.", info.hunter) or ""),
 			input = { value = Bounties:DeathPageURL(info.claim), copy = true, tip = DEATH_PAGE_TIP },
@@ -369,7 +371,7 @@ function Rows:DoAction(action, info, after)
 			confirmStyle = "success",
 			onConfirm = function()
 				Bounties:Decide(info.claim, false)
-				Done(format("Confirmed. You owe %s %s: press Pay at a mailbox.", info.hunter, Bounties:FormatMoney(info.owed)))
+				Done(format("Confirmed. You owe %s %s. Pay at a mailbox with Fill in the mail, so the payment is tracked.", info.hunter, Bounties:FormatMoney(info.owed)))
 				if after then
 					after()
 				end
@@ -406,9 +408,21 @@ function Rows:DoAction(action, info, after)
 		else
 			W:Dialog({
 				title = "Pay "..info.hunter,
-				text = "Open a mailbox, then press Pay again.",
+				text = "Open a mailbox, then press Pay again. Paying this way records the payment for both of you.",
 				confirmLabel = "OK",
+				extra = { label = "I already paid", onClick = function() Payments:AskSaidPaid(info.claim, info.hunter, info.owed) end },
 			})
 		end
+	elseif action == "unsay" and info.claim then
+		W:Dialog({
+			title = "I have not paid after all",
+			text = format("Take back that you paid %s %s. Wanted reminds you to pay again, at login and at mailboxes.", info.hunter, Theme:Money(info.owed)),
+			confirmLabel = "Not paid",
+			onConfirm = function()
+				if Bounties:SayPaid(info.claim, false) then
+					Done(format("You owe %s %s again.", info.hunter, Bounties:FormatMoney(info.owed)), C.amber)
+				end
+			end,
+		})
 	end
 end

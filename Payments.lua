@@ -499,9 +499,10 @@ end
 function private.AskToPay(item)
 	Wanted.Widgets:Dialog({
 		title = "Pay "..item.hunter,
-		text = format("You owe %s %s for the bounty on %s.", item.hunter, Bounties:FormatMoney(item.owed), item.target),
+		text = format("You owe %s %s for the bounty on %s.\nPaying this way records the payment for both of you.", item.hunter, Bounties:FormatMoney(item.owed), item.target),
 		confirmLabel = "Fill in the mail",
 		cancelLabel = "Not now",
+		extra = { label = "I already paid", onClick = function() Payments:AskSaidPaid(item.claim, item.hunter, item.owed) end },
 		onConfirm = function()
 			-- Paid another way since the box came up: nothing to fill in
 			if Bounties:GetWaitingLevel(item.claim) ~= 3 then
@@ -515,6 +516,30 @@ function private.AskToPay(item)
 			end
 		end,
 		onCancel = private.NotNow,
+	})
+end
+
+---Asks the poster to say a confirmed claim was paid another way (a trade, mail from another character), once; saying so
+---stops the reminders for it (Bounties:SayPaid) and the hunter sees that the poster said so.
+---@param claim table
+---@param hunter string
+---@param owed number copper
+function Payments:AskSaidPaid(claim, hunter, owed)
+	local money = Bounties:FormatMoney(owed)
+	Wanted.Widgets:Dialog({
+		title = "I already paid",
+		text = format("Bounties should be paid with Wanted's mail fill-in, so the payment is tracked. A payment made another way cannot be confirmed by Wanted.\n\nOnly say this if you paid %s %s another way (trade, or mail from another character). They will see that you said so.",
+			Store:CleanName(hunter) or "?", money),
+		confirmLabel = "I paid",
+		cancelLabel = "Cancel",
+		onConfirm = function()
+			if Bounties:SayPaid(claim, true) then
+				Wanted:Print("You said you paid %s %s. The reminders for it stop; Your bounties can take it back.", Store:CleanName(hunter) or "?", money)
+				if Wanted.UI and Wanted.UI.Refresh then
+					Wanted.UI:Refresh()
+				end
+			end
+		end,
 	})
 end
 
@@ -576,7 +601,8 @@ Wanted:RegisterCommand("owed", "Lists what you owe and what you are owed.", func
 			local payment = Payments:GetForClaim(claim.id)
 			local amount = Bounties:FormatMoney(Bounties:GetOwed(claim))
 			if bounty.origin == me then
-				Wanted:Print("You owe %s to %s for %s: %s%s", amount, claim.origin, Store:CleanName(claim.data.victimName) or "?", payment and "paid" or "unpaid", not payment and (" - /wanted pay "..claim.id) or "")
+				local said = not payment and Bounties:SaysPaid(claim)
+				Wanted:Print("You owe %s to %s for %s: %s%s", amount, claim.origin, Store:CleanName(claim.data.victimName) or "?", payment and "paid" or said and "you said you paid" or "unpaid", not payment and not said and (" - /wanted pay "..claim.id) or "")
 			else
 				Wanted:Print("%s owes you %s for %s: %s", bounty.origin, amount, Store:CleanName(claim.data.victimName) or "?", payment and "paid" or (Payments:IsUnpaid(claim) and "overdue" or "pending"))
 			end

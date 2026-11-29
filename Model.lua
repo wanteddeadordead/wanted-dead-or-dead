@@ -71,6 +71,8 @@ function Model:GetBountyInfo(bounty)
 	end
 	-- What the claim is owed: the bounty as it stood at the kill
 	info.owed = info.claim and Bounties:GetOwed(info.claim)
+	-- The poster says they paid it another way: still owed by every record, but nothing reminds them (Bounties:SaysPaid)
+	info.saidPaid = info.state == STATE.OWED and Bounties:SaysPaid(info.claim)
 	info.hunter = info.claim and info.claim.origin
 	info.myClaim = info.claim and info.claim.origin == me
 	info.hunters = (info.state == STATE.OPEN or info.state == STATE.UNVERIFIED) and Bounties:GetActiveHunters(bounty) or {}
@@ -96,7 +98,8 @@ function Model:GetBountyInfo(bounty)
 		elseif info.state == STATE.OWED then
 			-- The death's page stays a click away after confirming: to check it again before paying, or after
 			tinsert(actions, "deathpage")
-			tinsert(actions, "pay")
+			-- Said to be paid another way: it can be taken back while no payment record has come
+			tinsert(actions, info.saidPaid and "unsay" or "pay")
 		elseif info.state == STATE.PAID then
 			tinsert(actions, "deathpage")
 		end
@@ -110,7 +113,7 @@ function Model:GetBountyInfo(bounty)
 		end
 	end
 	info.actions = actions
-	info.needsMe = info.mine and (info.state == STATE.CLAIMED or info.state == STATE.UNVERIFIED or info.state == STATE.OWED)
+	info.needsMe = info.mine and (info.state == STATE.CLAIMED or info.state == STATE.UNVERIFIED or info.state == STATE.OWED and not info.saidPaid)
 	-- Other hunters whose witnessed claim ranks level with this one (Bounties:GetContest), for the poster to weigh
 	info.contest = info.mine and info.state == STATE.CLAIMED and Bounties:GetContest(bounty) or {}
 	return info
@@ -136,7 +139,9 @@ function Model:GetStateLabel(info)
 	elseif state == STATE.CLAIMED then
 		return info.mine and "Confirm claim" or "Claimed", C.amber
 	elseif state == STATE.OWED then
-		if info.mine then
+		if info.saidPaid then
+			return info.mine and "You said paid" or info.myClaim and "Poster says paid" or "Confirmed", info.mine and C.amber or info.myClaim and C.amber or C.green
+		elseif info.mine then
 			return "You owe", C.red
 		end
 		return info.myClaim and "Awaiting payment" or "Confirmed", C.green
@@ -183,7 +188,13 @@ function Model:GetDetail(info)
 			tinsert(parts, Bounties:ContestText(info.contest))
 		end
 	elseif state == STATE.OWED then
-		tinsert(parts, info.mine and ("pay "..info.hunter) or (info.hunter.." earned it"))
+		if info.saidPaid and info.mine then
+			tinsert(parts, "you said you paid "..info.hunter)
+		elseif info.saidPaid and info.myClaim then
+			tinsert(parts, "the poster says it was paid")
+		else
+			tinsert(parts, info.mine and ("pay "..info.hunter) or (info.hunter.." earned it"))
+		end
 	elseif state == STATE.PAID then
 		tinsert(parts, "paid to "..info.hunter)
 	elseif state == STATE.WITHDRAWN then
@@ -440,6 +451,9 @@ function Model:GetMyClaims()
 					item.label, item.color, item.order, item.finished = "Beaten", C.faint, 2, true
 				elseif level == 0 then
 					item.label, item.color, item.order, item.finished = "Disputed", C.red, 2, true
+				elseif level == 3 and Bounties:SaysPaid(claim) then
+					-- The poster says it was paid another way: never Paid without a payment record, and not Overdue either
+					item.label, item.color, item.order = "Poster says it was paid", C.amber, 0
 				elseif Payments:IsUnpaid(claim) then
 					item.label, item.color, item.order = "Overdue", C.red, 0
 				elseif level == 3 then
@@ -482,7 +496,7 @@ function Model:GetMySummary()
 	}
 	local me = Store:GetOrigin()
 	for _, info in ipairs(Model:GetMyBounties()) do
-		if info.state == STATE.OWED then
+		if info.state == STATE.OWED and not info.saidPaid then
 			summary.owe = summary.owe + info.owed
 			summary.oweCount = summary.oweCount + 1
 		elseif info.state == STATE.OPEN then
@@ -493,7 +507,7 @@ function Model:GetMySummary()
 		end
 	end
 	for _, item in ipairs(Model:GetMyClaims()) do
-		if item.label == "Confirmed" or item.label == "Witnessed" or item.label == "Overdue" then
+		if item.label == "Confirmed" or item.label == "Witnessed" or item.label == "Overdue" or item.label == "Poster says it was paid" then
 			summary.owed = summary.owed + item.amount
 			summary.owedCount = summary.owedCount + 1
 		end
@@ -528,7 +542,7 @@ function Model:GetActionCount()
 	-- From your own bounties only: the rest of the summary (hunts above all) costs far more and isn't needed
 	local count = 0
 	for _, info in ipairs(Model:GetMyBounties()) do
-		if info.state == STATE.OWED or info.state == STATE.CLAIMED or info.state == STATE.UNVERIFIED then
+		if info.state == STATE.OWED and not info.saidPaid or info.state == STATE.CLAIMED or info.state == STATE.UNVERIFIED then
 			count = count + 1
 		end
 	end

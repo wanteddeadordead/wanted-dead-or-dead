@@ -597,6 +597,12 @@ some other way (heard from them live, brought by the app's catch-up, or in `sigP
 (today's rules). One passed on by another player in a keyed origin's name is pending while signed and not checked yet
 (it decides nothing, and is checked next) and never counts while unsigned; walks by kind (`Store:Iterator`) leave those
 out as they do altered ones. No layout change: nothing new is saved.
+- A poster's `confirm` record can carry `said = true` (from 1.33.0): the poster says the confirmed claim was paid another
+  way (a trade, or mail from another character), and a later confirm without it takes that back. The poster's latest
+  confirm is their decision on every version, so 1.32.1 and the site read it as the claim confirmed and still owed; from
+  1.33.0 it stops the reminders for that claim, and the hunter's row says the poster says it was paid. It is no payment:
+  only a payment record pays a claim or counts on anyone's record. Only the poster's own signed confirm counts. A new
+  optional field: no migration.
 
 ## Fresh start (development builds)
 

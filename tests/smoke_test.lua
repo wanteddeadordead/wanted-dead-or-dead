@@ -625,6 +625,7 @@ ns.Rows:DoAction("pass", board[2])
 check(#ns.Model:GetBoard({ minAmount = 0 }) == 1, "passed bounty hidden")
 check(#ns.Model:GetBoard({ minAmount = 0, showPassed = true }) == 2, "show passed brings it back")
 ns.Rows:DoAction("confirm", board[1])
+check(lastDialog and lastDialog.text:find("Pay at a mailbox with Fill in the mail, so the payment is tracked.", 1, true), "the Confirm box says to pay with the fill-in")
 check(lastDialog and lastDialog.input and lastDialog.input.value:find("^https://wanteddeadordead.com/death/") and lastDialog.text:find("Before you pay", 1, true),
 	"confirming a claim nobody witnessed warns first and gives the death's page")
 -- The box holds the whole address, not the first 48 letters a typed answer is held to
@@ -12614,6 +12615,28 @@ end)()
 	local after = ns.Reputation:GetTally("Rep Poster")
 	check(extra.id < paidClaim.id and S:Get(extra.id) and before.paid == 1 and after.paid == 1 and after.pending == 0 and ns.Reputation:GetTally("Rep Hunter").earned == 5000,
 		"a paid claim stays the one that counts on both records: paid "..before.paid.." -> "..after.paid..", pending "..after.pending)
+	-- The hunter's side of "I already paid": the poster's own confirm saying so. The row reads Poster says it was paid, not
+	-- Overdue and never Paid, until the hunter's mailbox records the money
+	local bS = Live("bounty", "Said Poster", { target = "Player-9-CRS", targetName = "Cr Said", amount = 5000 }, t0)
+	Death("Cr Bystander", "Player-9-CRS", t0 + 100)
+	local myS = S:NewRecord("claim", { bounty = bS.id, kill = me..":0", victim = "Player-9-CRS", zone = "Durotar", killT = t0 + 100 })
+	Live("confirm", "Said Poster", { claim = myS.id }, t0 + 200)
+	local function MyLabel(c) for _, item in ipairs(M:GetMyClaims()) do if item.claim == c then return item.label end end end
+	-- Three days on
+	local heldClock = clock
+	clock = clock + 3 * 86400
+	check(MyLabel(myS) == "Overdue", "a confirmed claim unpaid for days is Overdue: "..tostring(MyLabel(myS)))
+	Live("confirm", "Said Poster", { claim = myS.id, said = true }, t0 + 300)
+	check(MyLabel(myS) == "Poster says it was paid" and not P:GetForClaim(myS.id) and M:GetMySummary().owed >= 5000,
+		"the poster says it was paid: not Overdue, not Paid, still owed to us: "..tostring(MyLabel(myS)))
+	-- Someone else's record saying so means nothing
+	Live("confirm", "Said Poster", { claim = myS.id }, t0 + 400)
+	Live("confirm", "Not Said Poster", { claim = myS.id, said = true }, t0 + 500)
+	check(MyLabel(myS) == "Overdue" and not B:SaysPaid(myS), "only the poster's own word says it was paid")
+	Live("confirm", "Said Poster", { claim = myS.id, said = true }, t0 + 600)
+	S:NewRecord("payment", { claim = myS.id, bounty = bS.id, from = "Said Poster", amount = 5000, side = "payee" })
+	check(MyLabel(myS) == "Paid", "and the money arriving makes it Paid")
+	clock = heldClock
 	-- Many relayed claims on one bounty: only the ones that count have their witnesses looked up
 	local b10 = Live("bounty", "Cr Poster", { target = "Player-9-CR10", targetName = "Cr Ten", amount = 5000 }, t0)
 	for i = 1, 200 do
@@ -21935,8 +21958,8 @@ print("wanted smoke: report answers checks pass")
 	lastDialog = nil
 	Fire("MAIL_SHOW")
 	Drain()
-	check(lastDialog and lastDialog.title == "Pay Ulrech Stonehoof" and lastDialog.text == "You owe Ulrech Stonehoof 50s for the bounty on Pay Target One.", "the pay box: "..tostring(lastDialog and lastDialog.text))
-	check(lastDialog.confirmLabel == "Fill in the mail" and lastDialog.cancelLabel == "Not now", "its buttons: "..tostring(lastDialog.confirmLabel))
+	check(lastDialog and lastDialog.title == "Pay Ulrech Stonehoof" and lastDialog.text == "You owe Ulrech Stonehoof 50s for the bounty on Pay Target One.\nPaying this way records the payment for both of you.", "the pay box: "..tostring(lastDialog and lastDialog.text))
+	check(lastDialog.confirmLabel == "Fill in the mail" and lastDialog.cancelLabel == "Not now" and lastDialog.extra and lastDialog.extra.label == "I already paid", "its buttons: "..tostring(lastDialog.confirmLabel))
 	local payBox = lastDialog
 	Drain()
 	check(lastDialog == payBox, "one box a visit")
@@ -21947,7 +21970,7 @@ print("wanted smoke: report answers checks pass")
 	check(ns.Payments:GetForClaim(c1.id), "the send is recorded")
 	check(lastDialog == nil, "the next one waits a moment")
 	Drain()
-	check(lastDialog and lastDialog.title == "Pay Second Payee" and lastDialog.text == "You owe Second Payee 30s for the bounty on Pay Target Two.", "after a send, the next payment owed: "..tostring(lastDialog and lastDialog.text))
+	check(lastDialog and lastDialog.title == "Pay Second Payee" and lastDialog.text:find("You owe Second Payee 30s for the bounty on Pay Target Two.", 1, true), "after a send, the next payment owed: "..tostring(lastDialog and lastDialog.text))
 	-- Not now: no more until next login, not even at the next mailbox
 	local notNow = lastDialog
 	lastDialog = nil
@@ -21997,7 +22020,7 @@ print("wanted smoke: report answers checks pass")
 	check(lastDialog and lastDialog.title == "Confirm the kill", "Review opens the Confirm dialog")
 	check(lastDialog.text:find("you owe them 100000c", 1, true) and not lastDialog.text:find("150000c", 1, true), "it says what is owed at the kill, not the raised amount: "..lastDialog.text)
 	ConfirmDialog()
-	check(toasts[#toasts] == "Confirmed. You owe Rev Hunter 10g: press Pay at a mailbox.", "and so does the toast: "..tostring(toasts[#toasts]))
+	check(toasts[#toasts] == "Confirmed. You owe Rev Hunter 10g. Pay at a mailbox with Fill in the mail, so the payment is tracked.", "and so does the toast: "..tostring(toasts[#toasts]))
 	ns.UI.Toast = realToast
 	check(ns.Bounties:GetClaimLevel(rc) == 3, "the claim is confirmed")
 	Drain()
@@ -22078,6 +22101,61 @@ print("wanted smoke: report answers checks pass")
 	check(mailBoxes == 0 and listedLone == 5, "unwitnessed claims raise no mailbox box but are listed: "..mailBoxes.." boxes, "..listedLone.." listed")
 	lastDialog = nil
 	ClearWaiting()
+	-- "I already paid": the poster says a confirmed claim was paid another way. Its pay box offers it, a box asks once (and
+	-- says why Wanted's own fill-in is better), and then nothing reminds them of that claim; the row can take it back
+	clock = clock + 700
+	local saidB, saidC = Claimed("Trade Hunter", "Trade Target", 20000)
+	ns.Bounties:Decide(saidC, false)
+	Drain()
+	local paidBefore = ns.Reputation:GetTally(ns.Store:GetOrigin()).paid
+	lastDialog = nil
+	Fire("MAIL_SHOW")
+	Drain()
+	check(lastDialog and lastDialog.title == "Pay Trade Hunter" and lastDialog.extra and lastDialog.extra.label == "I already paid"
+		and lastDialog.text:find("Paying this way records the payment for both of you.", 1, true), "the pay box offers I already paid: "..tostring(lastDialog and lastDialog.text))
+	lastDialog.extra.onClick()
+	check(lastDialog and lastDialog.title == "I already paid" and lastDialog.confirmLabel == "I paid" and lastDialog.cancelLabel == "Cancel"
+		and lastDialog.text:find("Bounties should be paid with Wanted's mail fill-in, so the payment is tracked. A payment made another way cannot be confirmed by Wanted.", 1, true)
+		and lastDialog.text:find("Only say this if you paid Trade Hunter 2g another way (trade, or mail from another character). They will see that you said so.", 1, true),
+		"it asks once, saying why: "..tostring(lastDialog and lastDialog.text))
+	ConfirmDialog()
+	Fire("MAIL_CLOSED")
+	check(ns.Bounties:SaysPaid(saidC) and not ns.Payments:GetForClaim(saidC.id) and ns.Bounties:GetClaimLevel(saidC) == 3,
+		"the poster's word is kept, and it is no payment: the claim stays confirmed, as 1.32.1 and the site read the poster's latest confirm")
+	local stillWaiting = false
+	for _, item in ipairs(Waiting()) do if item.claim == saidC then stillWaiting = true end end
+	check(not stillWaiting and ns.Bounties:GetWaitingLevel(saidC) == nil, "no login box line and no mailbox box for it any more")
+	lastDialog = nil
+	Fire("MAIL_SHOW")
+	Drain()
+	check(not (lastDialog and lastDialog.title == "Pay Trade Hunter"), "no pay box at the next mailbox")
+	Fire("MAIL_CLOSED")
+	local saidInfo = ns.Model:GetBountyInfo(saidB)
+	check(saidInfo.state == "owed" and saidInfo.saidPaid and ns.Model:GetStateLabel(saidInfo) == "You said paid" and saidInfo.actions[#saidInfo.actions] == "unsay" and not saidInfo.needsMe,
+		"the row reads You said paid and offers to take it back: "..ns.Model:GetStateLabel(saidInfo))
+	check(ns.Reputation:GetTally(ns.Store:GetOrigin()).paid == paidBefore, "it counts as no payment on the poster's record")
+	-- Taking it back brings the reminders back
+	ns.Rows:DoAction("unsay", saidInfo)
+	check(lastDialog and lastDialog.title == "I have not paid after all", "the row's Not paid asks first")
+	ConfirmDialog()
+	check(not ns.Bounties:SaysPaid(saidC) and ns.Bounties:GetWaitingLevel(saidC) == 3, "and taking it back makes the payment wait again")
+	-- From the row away from a mailbox, Pay's box offers it too; Confirm's box says to pay with the fill-in
+	MailFrame._shown = false
+	ns.Rows:DoAction("pay", ns.Model:GetBountyInfo(saidB))
+	check(lastDialog and lastDialog.extra and lastDialog.extra.label == "I already paid" and lastDialog.text:find("Paying this way records the payment for both of you.", 1, true), "the row's Pay box offers it away from a mailbox")
+	lastDialog = nil
+	MailFrame._shown = true
+	ns.Bounties:Decide(saidC, true)
+	Drain()
+	-- Somebody else's word that the poster paid is no word at all
+	local forgedB, forgedC = Claimed("Forged Hunter", "Forged Target", 20000)
+	ns.Bounties:Decide(forgedC, false)
+	Relay("Not The Poster", 1, "confirm", { claim = forgedC.id, said = true }, clock + 5)
+	check(not ns.Bounties:SaysPaid(forgedC) and ns.Bounties:GetWaitingLevel(forgedC) == 3, "a said record by someone other than the poster is ignored")
+	ns.Bounties:Decide(forgedC, true)
+	Drain()
+	lastDialog = nil
+	ClearWaiting()
 	-- A box left up after the payment went another way fills in nothing
 	ClearWaiting()
 	local _, cs = Claimed("Stale Payee", "Stale Target", 5000)
@@ -22107,6 +22185,9 @@ print("wanted smoke: report answers checks pass")
 	check(Hint("Unverified") == "Nobody else saw it. Waiting for the poster to confirm; Wanted reminds them when they log in.", "Unverified hint says nobody saw it")
 	check(Hint("Confirmed") == "The poster agreed. Wanted reminds them at login and at mailboxes until they pay.", "Confirmed hint")
 	check(Hint("Overdue") == "Still unpaid 2 days after the claim.", "Overdue hint")
+	check(Hint("Poster says it was paid") == "Check your mail and trades. If nothing arrived, tell the poster.", "the said-paid hint")
+	check(Hint("Contested") == "Another bounty hunter claims the same kill, backed by the same witness. The poster decides whose it was.", "Contested hint")
+	check(Hint("Not counted"):find("doesn't count for the bounty", 1, true), "Not counted hint")
 	-- When the poster was last seen: from the newest record held by them
 	Relay("Active Poster", 1, "bounty", { target = "Player-8-ACT", targetName = "Act Target", amount = 5000 }, clock - 3 * DAY - 100)
 	check(Hint("Confirmed", "Active Poster"):find("\nPoster last active: 3 days ago$"), "poster last active: "..Hint("Confirmed", "Active Poster"))

@@ -795,15 +795,16 @@ function Bounties:GetWitnesses(claim)
 	for _, death in ipairs(private.DeathsOf(claim.data.victim)) do
 		local data = death.data
 		local names = private.NamesKiller(data)
-		if names and death.origin ~= claim.origin then
-			private.LogNamedKiller(death, claim)
-		end
 		-- A death naming someone else as the killer backs nothing for this claim, and takes nothing from it either: a
 		-- record naming anyone can be written by anyone. A copied claim on a bystander's record ranks below one a witness
 		-- names (GetWitnessRank)
-		if death.origin ~= claim.origin and data.victim == claim.data.victim and data.zone == claim.data.zone
+		local near = death.origin ~= claim.origin and data.victim == claim.data.victim and data.zone == claim.data.zone
 			and type(claim.data.killT) == "number" and abs(death.t - claim.data.killT) <= WITNESS_WINDOW and Store:IsTrusted(death)
-			and (not guild or data.victimGuild == guild) and (not names or private.NamesClaimant(data, claim)) then
+			and (not guild or data.victimGuild == guild)
+		if near and names then
+			private.LogNamedKiller(death, claim)
+		end
+		if near and (not names or private.NamesClaimant(data, claim)) then
 			if not seen[death.origin] then
 				seen[death.origin] = true
 				tinsert(witnesses, death.origin)
@@ -877,14 +878,27 @@ function private.IndexDeath(death)
 end
 
 ---Says in the debug log, once per death and claim, which killer name a witness's record gave and the claim's hunter it
----was compared with (an in-game check that the two are written alike: /wanted debug).
+---was compared with (an in-game check that the two are written alike: /wanted debug). Only for a trusted death in the
+---claim's zone and witness window, and only the last LOGGED_KILLERS pairs are remembered.
+-- How many death-and-claim pairs LogNamedKiller remembers having logged (the oldest are forgotten, and may be logged again)
+local LOGGED_KILLERS = 64
+
 function private.LogNamedKiller(death, claim)
-	private.loggedKillers = private.loggedKillers or {}
+	local logged = private.loggedKillers
+	if not logged then
+		logged = { keys = {}, ring = {}, next = 1 }
+		private.loggedKillers = logged
+	end
 	local key = death.id.."\0"..claim.id
-	if private.loggedKillers[key] then
+	if logged.keys[key] then
 		return
 	end
-	private.loggedKillers[key] = true
+	local old = logged.ring[logged.next]
+	if old then
+		logged.keys[old] = nil
+	end
+	logged.ring[logged.next], logged.keys[key] = key, true
+	logged.next = logged.next % LOGGED_KILLERS + 1
 	Wanted:Log("Bounties: %s's record of %s's death names the killer %q (%s); claim %s is by %q: %s", tostring(death.origin),
 		tostring(death.data.victimName or death.data.victim), tostring(death.data.killerName), tostring(death.data.killer), claim.id,
 		tostring(claim.origin), private.NamesClaimant(death.data, claim) and "the same, it witnesses" or "not the same, it doesn't witness")

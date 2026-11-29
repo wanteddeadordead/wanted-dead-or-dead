@@ -12618,6 +12618,35 @@ end)()
 	check(#B:GetWitnesses(real) == 0, "and a fresh start forgets them")
 	S:FreshStart()
 end)()
+-- 1.33.0: many relayed deaths of a target against many claims on it: a witness lookup stays cheap, and the
+-- debug log's memory of what it logged stays small, since only a trusted death in a claim's zone and window is logged
+;(function()
+	local S, B = ns.Store, ns.Bounties
+	local function Relay(origin, seq, kind, data, t)
+		local before = S:Get(origin..":"..(seq - 1))
+		S:MergeRelayed(Sealed({ kind = kind, id = origin..":"..seq, origin = origin, seq = seq, prev = before and before.hash or "0", t = t, data = data }))
+		return S:Get(origin..":"..seq)
+	end
+	local b = B:Post("Player-8-PERFW", "Perf Witness", 50000)
+	clock = clock + 1000
+	for i = 1, 300 do
+		Relay("Perf Deaths", i, "death", { victim = "Player-8-PERFW", deathId = "perfd"..i, zone = "Nowhere", killer = "Player-8-X"..i, killerName = "No One" }, clock - 900)
+	end
+	for i = 1, 300 do
+		Relay("Perf Claimer", i, "claim", { bounty = b.id, kill = "Perf Claimer:k"..i, victim = "Player-8-PERFW", victimName = "Perf Witness", deathId = "perfc"..i, zone = "Elsewhere", killT = clock - 10 }, clock)
+	end
+	-- Memory held after the records are in, then after the reminders' look and a winning-claim pass
+	collectgarbage() collectgarbage()
+	local kb = collectgarbage("count")
+	for _ = 1, 20 do RunTimers() end
+	local t0 = os.clock()
+	B:GetWinningClaim(b)
+	local took = os.clock() - t0
+	collectgarbage() collectgarbage()
+	local grown = collectgarbage("count") - kb
+	check(took < 0.5 and grown < 1000, format("300 deaths x 300 claims: GetWinningClaim took %.0f ms and %.0f KB stayed held", took * 1000, grown))
+	S:FreshStart()
+end)()
 -- A payment counts only between the claim's poster and hunter, with at least what's owed: not any mail with the right
 -- subject (nothing, or cash on delivery), not one for someone else's claim, not a stranger's record
 ;(function()

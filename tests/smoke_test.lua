@@ -21208,18 +21208,30 @@ print("wanted smoke: report answers checks pass")
 	check(#warns == count + 1 and warns[#warns]:find("Honest Hunter killed Hidden Target", 1, true), "and gets the banner: "..tostring(warns[#warns]))
 	ClearWaiting()
 	count = #warns
-	-- Many claims on one guild bounty: the work stays small (no walk of the deaths for every claim)
+	-- Many junk claims on a bounty (not the target, unwitnessed) hide neither an honest claim nor a confirmed one
 	clock = clock + 700
-	local mb = ns.Bounties:PostGuild("Mass Guild", "Alliance", 20000)
+	local jb = ns.Bounties:Post("Player-8-JUNKT", "Junk Target", 50000)
+	local jb2 = ns.Bounties:Post("Player-8-JUNKU", "Junk Target Two", 30000)
 	clock = clock + 100
-	for i = 1, 120 do
-		Relay("Mass Hunter "..i, 1, "claim", { bounty = mb.id, kill = "Mass Hunter "..i..":k1", victim = "Player-8-MASS"..i, victimName = "Mass "..i, victimGuild = "Mass Guild", deathId = "rem-mass"..i, killT = clock - 50 }, clock)
+	for i = 1, 60 do
+		Relay("Junk Griefer", i, "claim", { bounty = jb.id, kill = "Junk Griefer:k"..i, victim = "Player-8-NOTJ", victimName = "Nobody", deathId = "rem-junk"..i, killT = clock - 90 - i % 5 }, clock)
+		Relay("Junk Griefer Two", i, "claim", { bounty = jb2.id, kill = "Junk Griefer Two:k"..i, victim = "Player-8-NOTK", victimName = "Nobody", deathId = "rem-junkb"..i, killT = clock - 90 - i % 5 }, clock)
 	end
-	local deathWalks, realIterator = 0, ns.Store.Iterator
-	ns.Store.Iterator = function(self, kind) if kind == "death" then deathWalks = deathWalks + 1 end return realIterator(self, kind) end
+	local function Honest(b, name, victim, hunter)
+		ns.Store:Merge(Sealed({ kind = "death", id = "Witness "..hunter..":1", origin = "Witness "..hunter, seq = 1, prev = "0", t = clock - 40, data = { victim = victim, deathId = "rem-"..hunter } }), "Witness "..hunter)
+		return Relay(hunter, 1, "claim", { bounty = b.id, kill = hunter..":k1", victim = victim, victimName = name, deathId = "rem-"..hunter, killT = clock - 40 }, clock)
+	end
+	local hj = Honest(jb, "Junk Target", "Player-8-JUNKT", "Junk Honest")
+	local hj2 = Honest(jb2, "Junk Target Two", "Player-8-JUNKU", "Junk Honest Two")
 	Drain()
-	ns.Store.Iterator = realIterator
-	check(deathWalks <= 70, "many claims on one guild bounty: few death walks, got "..deathWalks)
+	local listedHonest
+	for _, item in ipairs(Waiting()) do if item.claim == hj then listedHonest = item end end
+	check(listedHonest, "the honest claim behind 60 junk ones is listed")
+	check(warns[#warns]:find("Junk Honest killed Junk Target", 1, true) or warns[#warns]:find("Junk Honest Two killed", 1, true), "and gets its banner: "..tostring(warns[#warns]))
+	ns.Bounties:Decide(hj2, false)
+	local payItem
+	for _, item in ipairs(Waiting()) do if item.claim == hj2 then payItem = item end end
+	check(payItem and payItem.pay and ns.Bounties:GetWaitingLevel(hj2) == 3, "a confirmed claim behind 60 junk ones is still owed: the Pay line and the Pay box")
 	ClearWaiting()
 	count = #warns
 	-- An unwitnessed claim on the target is listed, labelled unverified, and still no banner

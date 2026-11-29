@@ -1040,8 +1040,6 @@ local BANNER_CAP, BANNER_CAP_SECONDS = 3, 600
 local WITNESS_WAIT_SECONDS = 120
 -- The most announced bounties kept per character
 local ANNOUNCED_MAX = 200
--- The most claims on one bounty a reminder looks at
-local PICK_MAX = 50
 -- How soon a banner held back (a fight, an instance, a dialog) is tried again
 local RETRY_SECONDS = 5
 local WITNESS_RETRY_SECONDS = 15
@@ -1093,21 +1091,12 @@ end
 ---claim, else the confirmed one, else the witnessed one with the earliest kill, else the lone one with the earliest kill
 ---(each in its window, and only a claim that is its hunter's word). The reminders use it so a claim that wins the bounty
 ---but isn't about its target can't hide an honest one behind it.
----Only the first PICK_MAX claims on a bounty are looked at.
 ---@param bounty table
 ---@param accept fun(claim: table): boolean
 ---@return table? claim
 function private.PickClaim(bounty, accept)
 	local paid, confirmed, witnessed, lone
-	local looked = 0
 	for claim in Store:Iterator("claim") do
-		if claim.data.bounty == bounty.id then
-			-- However many claims a bounty has, the work stays bounded
-			looked = looked + 1
-			if looked > PICK_MAX then
-				break
-			end
-		end
 		if claim.data.bounty == bounty.id and Store:Authority(claim) == "ok" and accept(claim) then
 			local level = Bounties:GetClaimLevel(claim)
 			if Wanted.Payments:GetForClaim(claim.id, true) then

@@ -956,8 +956,12 @@ end
 ---@param origin string
 ---@return boolean
 function private.GameNames(guid, origin)
-	local _, _, _, _, _, name, realm = GetPlayerInfoByGUID(guid)
-	if type(name) ~= "string" or name == "" or (issecretvalue and issecretvalue(name)) then
+	-- A killer GUID is a record's word: only one shaped as a player's is asked about, and a client error answers no
+	if type(guid) ~= "string" or type(origin) ~= "string" or not strfind(guid, "^Player%-%d+%-%w+$") then
+		return false
+	end
+	local ok, _, _, _, _, _, name, realm = pcall(GetPlayerInfoByGUID, guid)
+	if not ok or type(name) ~= "string" or name == "" or (issecretvalue and issecretvalue(name)) then
 		return false
 	end
 	if name == origin then

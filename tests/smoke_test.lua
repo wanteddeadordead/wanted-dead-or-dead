@@ -12465,6 +12465,16 @@ end)()
 	check(#B:GetWitnesses(fair) == 1, "a death naming the hunter as the killer backs their claim")
 	Death("Cr Nameless", "Player-9-CR2", t0 + 302, { killer = "Player-9-UNKNOWN" })
 	check(#B:GetWitnesses(fair) == 1, "a death naming a killer nobody can tie to the hunter doesn't")
+	-- A killer that isn't a player's GUID is never asked of the game, and an error asking is a no
+	local asked, realInfo = {}, GetPlayerInfoByGUID
+	GetPlayerInfoByGUID = function(guid) asked[#asked + 1] = guid if guid == "Player-9-BOOM" then error("bad guid") end return realInfo(guid) end
+	Death("Cr Odd", "Player-9-CR2", t0 + 303, { killer = "Creature-0-1-2-3-4" })
+	Death("Cr Boom", "Player-9-CR2", t0 + 304, { killer = "Player-9-BOOM" })
+	local ok, n = pcall(function() return #B:GetWitnesses(fair) end)
+	GetPlayerInfoByGUID = realInfo
+	local askedOdd = false
+	for _, guid in ipairs(asked) do if guid == "Creature-0-1-2-3-4" then askedOdd = true end end
+	check(ok and n == 1 and not askedOdd, "a malformed killer GUID isn't looked up and a failing lookup witnesses nothing")
 	-- A claim relayed in the honest hunter's name (before theirs, so with a lower seq, on someone else) doesn't stop
 	-- theirs counting: no claim makes another stop counting
 	local b3 = Live("bounty", "Cr Poster", { target = "Player-9-CR3", targetName = "Cr Three", amount = 5000 }, t0)

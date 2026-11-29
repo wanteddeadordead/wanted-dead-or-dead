@@ -32,9 +32,10 @@ function Bounties:OnEnable()
 	-- Whether a bounty is open depends on bounty records only: its raises (expiry), claims confirmed by the
 	-- poster, payments, withdrawals and hunts. Deaths and kills in a busy fight don't change it.
 	for _, kind in ipairs({ "bounty", "raise", "claim", "confirm", "payment", "withdraw", "hunt" }) do
-		Store:OnRecord(kind, function() private.openCache = nil end)
+		Store:OnRecord(kind, function() private.openCache, private.firstClaims = nil, nil end)
 	end
 	Store:OnRecord("kill", private.OnKill)
+	Store:OnRecord("death", private.IndexDeath)
 	Store:OnRecord("bounty", private.LearnTarget)
 	Store:OnRecord("bounty", private.OnBountyNews)
 	Store:OnRecord("raise", private.OnBountyNews)
@@ -216,6 +217,7 @@ end
 ---Forgets which bounties are open, so the next look works it out again (a record held turned out forged).
 function Bounties:ForgetOpen()
 	private.openCache = nil
+	private.firstClaims = nil
 end
 
 ---A record's signature checked out (Verify): it counts now (Store:Authority), so which bounties are open is worked out
@@ -223,6 +225,7 @@ end
 ---@param record table
 function Bounties:OnVerified(record)
 	private.openCache = nil
+	private.firstClaims = nil
 	if record.kind == "bounty" or record.kind == "raise" then
 		private.OnBountyNews(record, false)
 	elseif record.kind == "claim" then
@@ -267,7 +270,7 @@ end
 ---@return table? claim
 function Bounties:GetPendingClaim(bounty)
 	for claim in Store:Iterator("claim") do
-		if claim.data.bounty == bounty.id and Store:Authority(claim) == "ok" and Bounties:GetClaimLevel(claim) == 2 and Bounties:ClaimCounts(claim, bounty) then
+		if claim.data.bounty == bounty.id and Store:Authority(claim) == "ok" and Bounties:ClaimCounts(claim, bounty) and Bounties:GetClaimLevel(claim) == 2 then
 			return claim
 		end
 	end
@@ -374,7 +377,7 @@ function Bounties:Withdraw(bounty)
 		return false, "only the poster can withdraw a bounty"
 	end
 	for claim in Store:Iterator("claim") do
-		if claim.data.bounty == bounty.id and Store:Authority(claim) == "ok" and Bounties:GetClaimLevel(claim) > 0 and Bounties:ClaimCounts(claim, bounty) then
+		if claim.data.bounty == bounty.id and Store:Authority(claim) == "ok" and Bounties:ClaimCounts(claim, bounty) and Bounties:GetClaimLevel(claim) > 0 then
 			return false, "someone has already claimed it"
 		end
 	end
@@ -788,7 +791,7 @@ function Bounties:GetWitnesses(claim)
 	-- On a guild bounty the witness must have seen the victim in that guild: the hunter's word for it isn't enough
 	local bounty = Store:Get(claim.data.bounty)
 	local guild = bounty and bounty.data.guild
-	for death in Store:Iterator("death") do
+	for _, death in ipairs(private.DeathsOf(claim.data.victim)) do
 		local data = death.data
 		if death.origin ~= claim.origin and data.victim == claim.data.victim and data.zone == claim.data.zone
 			and type(claim.data.killT) == "number" and abs(death.t - claim.data.killT) <= WITNESS_WINDOW and Store:IsTrusted(death)
@@ -801,6 +804,62 @@ function Bounties:GetWitnesses(claim)
 		end
 	end
 	return witnesses, victimsOwn
+end
+
+---The death records of one victim, as Store:Iterator("death") would give them (in the order held, none altered), from an
+---index by victim: a witness lookup reads that victim's deaths, not every death held. Built on first use, kept as deaths
+---arrive (IndexDeath), built again when the records table is replaced (a fresh start); ids of records since pruned are
+---dropped as they're found.
+---@param victim any
+---@return table[] deaths
+function private.DeathsOf(victim)
+	local records = Wanted.db.records
+	local index = private.deathIndex
+	if not index or index.records ~= records then
+		index = { records = records, byVictim = {}, has = {} }
+		private.deathIndex = index
+		for death in Store:Iterator("death") do
+			private.IndexDeath(death)
+		end
+	end
+	local ids = type(victim) == "string" and index.byVictim[victim]
+	local out = {}
+	if not ids then
+		return out
+	end
+	local kept = {}
+	for _, id in ipairs(ids) do
+		local death = records[id]
+		if death and death.kind == "death" then
+			kept[#kept + 1] = id
+			-- As Store:Iterator: an altered record is held but never read (a death is no authority record)
+			if not death.tampered then
+				out[#out + 1] = death
+			end
+		else
+			index.has[id] = nil
+		end
+	end
+	if #kept < #ids then
+		index.byVictim[victim] = kept
+	end
+	return out
+end
+
+---Adds a death record to the victim index, once (a record arriving before the index is built is read when it is).
+function private.IndexDeath(death)
+	local index = private.deathIndex
+	local victim = death.data and death.data.victim
+	if not index or index.records ~= Wanted.db.records or index.has[death.id] or type(victim) ~= "string" then
+		return
+	end
+	index.has[death.id] = true
+	local ids = index.byVictim[victim]
+	if not ids then
+		ids = {}
+		index.byVictim[victim] = ids
+	end
+	ids[#ids + 1] = death.id
 end
 
 ---Who landed the claim's kill, by its hunter's own kill record (the killer's GUID), or nil when that isn't held. A death
@@ -951,14 +1010,15 @@ end
 function Bounties:GetWinningClaim(bounty)
 	local paid, confirmed, witnessed, lone
 	for claim in Store:Iterator("claim") do
-		if claim.data.bounty == bounty.id and Store:Authority(claim) == "ok" then
+		-- A claim that doesn't count is passed over before its witnesses are looked up (a confirmed or paid one counts)
+		if claim.data.bounty == bounty.id and Store:Authority(claim) == "ok" and Bounties:ClaimCounts(claim, bounty) then
 			local level = Bounties:GetClaimLevel(claim)
 			-- Only the poster's own record of paying picks a claim: a hunter's record of being paid could be anyone's
 			if Wanted.Payments:GetForClaim(claim.id, true) then
 				paid = private.EarlierKill(paid, claim)
 			elseif level == 3 then
 				confirmed = private.EarlierKill(confirmed, claim)
-			elseif level > 0 and Bounties:ClaimCounts(claim, bounty) then
+			elseif level > 0 then
 				if level == 2 then
 					witnessed = private.EarlierKill(witnessed, claim)
 				else
@@ -1053,12 +1113,28 @@ end
 ---Whether a claim is its hunter's first on its bounty (the lowest seq of theirs held that is their word): a hunter gets one
 ---claim per bounty, so one that sends claim after claim, each with an earlier kill, can't keep taking the win.
 function private.FirstClaim(claim, bounty)
+	local first = private.FirstClaims()[claim.origin.."\0"..bounty.id]
+	return first == nil or claim.seq <= first
+end
+
+---Each hunter's first claim on each bounty (its seq), by "origin\0bounty id": worked out once and kept until a bounty
+---record arrives or a signature is checked (OnEnable, OnVerified, ForgetOpen), so many claims on one bounty cost one walk.
+function private.FirstClaims()
+	local index = private.firstClaims
+	if index and index.records == Wanted.db.records then
+		return index.first
+	end
+	local first = {}
 	for other in Store:Iterator("claim") do
-		if other.origin == claim.origin and other.data.bounty == bounty.id and other.seq < claim.seq and Store:Authority(other) == "ok" then
-			return false
+		if type(other.origin) == "string" and type(other.data.bounty) == "string" and Store:Authority(other) == "ok" then
+			local key = other.origin.."\0"..other.data.bounty
+			if not first[key] or other.seq < first[key] then
+				first[key] = other.seq
+			end
 		end
 	end
-	return true
+	private.firstClaims = { records = Wanted.db.records, first = first }
+	return first
 end
 
 ---The claim's level: 1 own client, 2 witnessed (a trusted witness, the victim's own record included), 3 confirmed

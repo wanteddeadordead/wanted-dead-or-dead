@@ -14,6 +14,9 @@ local SPLIT_SETTLE = 30
 local SPLIT_MATCH_GRACE = 60
 -- A larger rise at once is a count the client only now gave: a new starting point, nothing credited
 local SPLIT_MAX_AT_ONCE = 25
+-- The first rise after a loading screen, an unreadable count or a reset is credited only up to this (each kill
+-- normally raises the count by one): a larger one is a count the client held back
+local SPLIT_MAX_FIRST = 3
 
 BlizzRank.MAX_RANK = 14
 BlizzRank.FACTION = 2800 -- PVP_RANK_POINTS_FACTION_ID in Blizzard's PVPRankFrame.lua (a local there)
@@ -57,20 +60,24 @@ function BlizzRank:OnEnable()
 	end)
 	-- A moment after login, once the client has its rank data
 	C_Timer.After(15, function() BlizzRank:RecordMine() end)
-	private.split.loadedAt = GetTime()
-	private.ObserveHKs(false)
+	private.Settle()
 	local splitFrame = CreateFrame("Frame")
 	for _, event in ipairs({ "PLAYER_PVP_KILLS_CHANGED", "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
 		pcall(splitFrame.RegisterEvent, splitFrame, event)
 	end
 	splitFrame:SetScript("OnEvent", function(_, event)
 		if event == "PLAYER_PVP_KILLS_CHANGED" then
-			private.ObserveHKs(GetTime() - private.split.loadedAt >= SPLIT_SETTLE)
+			private.ObserveHKs(private.split.settled)
 		elseif event == "PLAYER_ENTERING_WORLD" then
-			private.split.loadedAt = GetTime()
-			private.ObserveHKs(false)
-			C_Timer.After(SPLIT_SETTLE, function() private.ObserveHKs(false) end)
+			-- Left from a battleground or arena: its grace runs from here, past the loading screen
+			if private.split.leftMatch then
+				private.split.matchAt, private.split.leftMatch = GetTime(), false
+			end
+			private.Settle()
 		else
+			if event == "PLAYER_LEAVING_WORLD" then
+				private.split.leftMatch = Wanted:InPvPMatch()
+			end
 			private.NoteMatch()
 		end
 	end)
@@ -86,8 +93,24 @@ end
 -- unreadable) are in neither; the site shows them as the lifetime count less both.
 
 -- last: today's count as last counted; low: a lower reading since (a daily reset, or a glitch the next reading
--- shows); matchAt: when we were last seen in a battleground or arena; loadedAt: the last loading screen
-private.split = { last = nil, low = nil, matchAt = nil, loadedAt = 0 }
+-- shows); fresh: the next rise is the first since a new start (SPLIT_MAX_FIRST); matchAt: when we were last seen in a
+-- battleground or arena; leftMatch: the last loading screen was left from one; settled: SPLIT_SETTLE has passed since
+-- the last loading screen; gen: which loading screen the settle timer is for
+private.split = { last = nil, low = nil, fresh = true, matchAt = nil, leftMatch = false, settled = false, gen = 0 }
+
+---A loading screen: nothing is credited until SPLIT_SETTLE has passed and the count has been read again.
+function private.Settle()
+	local split = private.split
+	split.settled, split.fresh, split.gen = false, true, split.gen + 1
+	local gen = split.gen
+	private.ObserveHKs(false)
+	C_Timer.After(SPLIT_SETTLE, function()
+		if split.gen == gen then
+			private.ObserveHKs(false)
+			split.settled = true
+		end
+	end)
+end
 
 ---Notes the time while in a battleground or arena.
 function private.NoteMatch()
@@ -105,7 +128,7 @@ function private.ObserveHKs(credit)
 	local count = private.Number(private.Ask(GetPVPSessionStats))
 	local guid = UnitGUID("player")
 	if not count or count < 0 or type(guid) ~= "string" then
-		split.last, split.low = nil, nil
+		split.last, split.low, split.fresh = nil, nil, true
 		return
 	end
 	local book = Wanted.db.hkSplit
@@ -119,15 +142,20 @@ function private.ObserveHKs(credit)
 		added, split.last, split.low = count - last, count, nil
 	elseif split.low and count >= split.low then
 		-- Still below the old count: it was the daily reset, and the rises since the low reading are new
-		added, split.last, split.low = count - split.low, count, nil
+		added, split.last, split.low, split.fresh = count - split.low, count, nil, true
 	else
 		split.low = count
 	end
-	if added <= 0 or not credit then
+	if added <= 0 then
 		return
 	end
-	if added > SPLIT_MAX_AT_ONCE then
-		Wanted:Log("HK split: today's count rose by %d at once; taken as the new start", added)
+	local first = split.fresh
+	split.fresh = false
+	if not credit then
+		return
+	end
+	if added > (first and SPLIT_MAX_FIRST or SPLIT_MAX_AT_ONCE) then
+		Wanted:Log("HK split: today's count rose by %d at once%s; taken as the new start", added, first and " after a new start" or "")
 		return
 	end
 	local inMatch = Wanted:InPvPMatch() or (split.matchAt ~= nil and GetTime() - split.matchAt < SPLIT_MATCH_GRACE)

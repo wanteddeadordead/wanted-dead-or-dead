@@ -9813,6 +9813,9 @@ end)()
 	local function Split(guid) local e = ns.db.hkSplit[guid or me] return e and e.world, e and e.bg end
 	local function Kill(n) hkCount = hkCount + (n or 1) Fire("PLAYER_PVP_KILLS_CHANGED", "player") end
 	local function Load(to) Fire("PLAYER_LEAVING_WORLD") kind = to Fire("PLAYER_ENTERING_WORLD", false, false) end
+	-- The half minute after a loading screen passes, and its timer reads the count again
+	local function Settle() clock = clock + 31 RunTimers() end
+	Settle()
 	clock = clock + 120
 	Kill()
 	local w, b = Split()
@@ -9821,13 +9824,13 @@ end)()
 	Load("none")
 	Kill()
 	check(Split() == w, "a kill just after a loading screen counts nowhere")
-	clock = clock + 31
+	Settle()
 	Kill()
 	local w1, b1 = Split()
 	check(w1 == w + 1 and b1 == b, "a kill in the world counts in the world")
 	-- Battlegrounds and arenas
 	Load("pvp")
-	clock = clock + 31
+	Settle()
 	Kill(2)
 	kind = "arena"
 	Kill()
@@ -9836,7 +9839,7 @@ end)()
 	-- Leaving: a kill credited late is not the world's, and a minute later the world counts again
 	Load("none")
 	Kill()
-	clock = clock + 31
+	Settle()
 	Kill()
 	local w3, b3 = Split()
 	check(w3 == w2 and b3 == b2 + 1, "a kill credited soon after leaving a battleground still counts in battlegrounds")
@@ -9846,12 +9849,13 @@ end)()
 	-- A /reload inside a battleground
 	kind = "pvp"
 	Fire("PLAYER_ENTERING_WORLD", false, true)
-	clock = clock + 31
+	Settle()
 	Kill()
 	local w4, b4 = Split()
 	check(w4 == w3 + 1 and b4 == b3 + 1, "after a /reload inside a battleground its kills still count there")
 	Load("none")
 	clock = clock + 120
+	Settle()
 	-- An unreadable count: what rose meanwhile goes nowhere, counting goes on from the next reading
 	GetPVPSessionStats = function() return nil end
 	Kill(3)
@@ -9872,22 +9876,61 @@ end)()
 	hkCount = 2
 	Fire("PLAYER_PVP_KILLS_CHANGED", "player")
 	check(Split() == w4 + 3, "after the daily reset the kills since it count")
-	-- A jump no fight explains
+	-- A jump no fight explains; 25 at once is a fight's kills, 26 a count the client held back
 	Kill(100)
 	check(Split() == w4 + 3, "a jump of more than a fight's kills counts nothing")
+	Kill(25)
+	check(Split() == w4 + 28, "25 kills at once count")
+	Kill(26)
+	check(Split() == w4 + 28, "26 at once count nothing")
+	-- A count the client holds back past the half minute after a loading screen: its first rise is not kills. (After
+	-- a daily reset, so today's count is small)
+	hkCount = 0
+	Fire("PLAYER_PVP_KILLS_CHANGED", "player")
+	Kill()
+	GetPVPSessionStats = function() return 0, 0 end
+	Load("none")
+	Settle()
+	GetPVPSessionStats = realSession
+	Kill(10)
+	check(Split() == w4 + 29, "the first rise after a loading screen counts nothing when it is more than a few kills")
+	Kill()
+	check(Split() == w4 + 30, "and the next kill counts")
+	-- Logging in inside a battleground, and the daily reset there
+	kind = "pvp"
+	Fire("PLAYER_ENTERING_WORLD", true, false)
+	Settle()
+	Kill()
+	local w5, b5 = Split()
+	check(w5 == w4 + 30 and b5 == b4 + 1, "a kill after logging in inside a battleground counts there")
+	hkCount = 0
+	Fire("PLAYER_PVP_KILLS_CHANGED", "player")
+	hkCount = 1
+	Fire("PLAYER_PVP_KILLS_CHANGED", "player")
+	check(select(2, Split()) == b5 + 1, "after the daily reset inside a battleground its kills count there")
+	-- A long loading screen out of it: the grace runs from the end of the screen, so a late credit is still its
+	Fire("PLAYER_LEAVING_WORLD")
+	kind = "none"
+	clock = clock + 45
+	Fire("PLAYER_ENTERING_WORLD", false, false)
+	Settle()
+	Kill()
+	check(Split() == w5 and select(2, Split()) == b5 + 2, "a late credit after a long loading screen out of a battleground counts there")
+	clock = clock + 120
 	-- The app's copy: myPvp carries the split
 	C_MajorFactions = { GetMajorFactionProgressionInfo = function() return { renownLevel = 1, renownReputationEarned = 0, renownLevelThreshold = 900 } end,
 		GetTotalReputationForRenownLevel = function() return 750 end }
 	Kill()
 	local mine = ns.db.myPvp[me]
-	check(mine and mine.world == w4 + 4 and mine.bg == b4 and mine.since == ns.db.hkSplit[me].since, "a counted kill updates the app's copy of our numbers")
+	check(mine and mine.world == w5 + 1 and mine.bg == b5 + 2 and mine.since == ns.db.hkSplit[me].since, "a counted kill updates the app's copy of our numbers")
 	-- Another character keeps its own split, from its own start
 	UnitGUID = function(unit) if unit == "player" then return "Player-1-ALT" end return realGUID(unit) end
 	Fire("PLAYER_ENTERING_WORLD", true, false)
-	clock = clock + 31
+	Settle()
 	Kill()
-	check(Split("Player-1-ALT") == 1 and Split() == w4 + 4, "each character counts its own kills")
+	check(Split("Player-1-ALT") == 1 and Split() == w5 + 1, "each character counts its own kills")
 	ns:RunCommand("hksplit", "")
+	check(printed[#printed]:find("1 in the world, 0 in battlegrounds and arenas", 1, true), "/wanted hksplit says the character's numbers: "..tostring(printed[#printed]))
 	UnitGUID, C_MajorFactions, IsInInstance = realGUID, realFactions, realInstance
 	ns.db.hkSplit["Player-1-ALT"], ns.db.myPvp = nil, {}
 	Load("none")

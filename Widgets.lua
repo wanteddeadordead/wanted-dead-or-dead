@@ -1889,6 +1889,11 @@ function W:SizePopup(opener, title, low, high, apply)
 	popup.size:SetPoint("TOPLEFT", 14, -34)
 	popup:SetSize(SIZE_POPUP_WIDTH, 74)
 	popup:SetPoint("TOPRIGHT", opener, "BOTTOMRIGHT", 0, -4)
+	-- Hidden mid-drag (the window hid): the dragged size is dropped, not applied at the next opening
+	popup:HookScript("OnHide", function()
+		popup.size.pending = nil
+		popup.size:SetScript("OnUpdate", nil)
+	end)
 	opener:HookScript("OnClick", function()
 		if popup:IsShown() then
 			popup:Hide()

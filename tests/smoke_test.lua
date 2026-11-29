@@ -8071,11 +8071,12 @@ end)()
 	ns.NearbyWindow:SetScale(1)
 	inCombat = true
 	nearbyWheel(nearby, 1)
-	nearbyWheel(nearby, 1)
-	check(close(ns.db.settings.nearby.scale, 1.1) and nearby:GetScale() == 1, "in combat the steps add up and wait: "..ns.db.settings.nearby.scale)
+	check(close(ns.db.settings.nearby.scale, 1) and nearby:GetScale() == 1, "in combat Shift + wheel does nothing: "..ns.db.settings.nearby.scale)
+	ns.NearbyWindow:SetScale(1.1)
+	check(close(ns.db.settings.nearby.scale, 1.1) and nearby:GetScale() == 1, "a size set in combat (the button) is saved and waits")
 	inCombat = false
 	Fire("PLAYER_REGEN_ENABLED")
-	check(close(nearby:GetScale(), 1.1), "and apply after combat: "..nearby:GetScale())
+	check(close(nearby:GetScale(), 1.1), "and applies after combat: "..nearby:GetScale())
 	IsShiftKeyDown = realShift
 	nearbyWheel(nearby, 1)
 	check(close(ns.db.settings.nearby.scale, 1.1), "the plain wheel doesn't size it")
@@ -8095,6 +8096,33 @@ end)()
 		check(nearbyRow.control.box._text == "105%", "the settings slider reads the size the wheel set: "..tostring(nearbyRow.control.box._text))
 		nearbyRow.control.slider._scripts.OnValueChanged(nearbyRow.control.slider, 120)
 		check(close(ns.db.settings.nearby.scale, 1.2) and close(nearby:GetScale(), 1.2), "and the slider sizes the window")
+	end
+	ns.NearbyWindow:SetScale(1)
+
+	-- The size button follows the size; its popup closes with the window and drops a drag that was waiting
+	local sizeButton
+	for _, fs in ipairs(Mock.fontStrings) do
+		if fs._text == "100%" and fs._parent and fs._parent.style and fs._parent:GetWidth() == 40 then sizeButton = fs._parent end
+	end
+	check(sizeButton, "the Nearby window has a size button")
+	if sizeButton then
+		ns.NearbyWindow:SetScale(1.25)
+		check(sizeButton.label._text == "125%", "the size button follows the size: "..tostring(sizeButton.label._text))
+		sizeButton:Click()
+		local popup
+		for i = 1, 50 do
+			local f = _G["WantedPopup"..i]
+			if f and rawget(f, "size") and f:IsShown() then popup = f end
+		end
+		check(popup and popup.size.box._text == "125%", "its popup opens with the slider at the size")
+		if popup then
+			popup.size.pending = 140
+			popup.size:SetScript("OnUpdate", function() end)
+			sizeButton:Hide()
+			check(not popup:IsShown(), "the popup closes when its window hides")
+			check(popup.size.pending == nil and not popup.size._scripts.OnUpdate, "and drops a drag that was waiting")
+			sizeButton:Show()
+		end
 	end
 	ns.NearbyWindow:SetScale(1)
 	-- The TARGETED warning

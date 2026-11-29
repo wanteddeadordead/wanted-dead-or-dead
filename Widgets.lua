@@ -1870,6 +1870,35 @@ function W:Cog(row, title, build)
 	return cog
 end
 
+local SIZE_POPUP_WIDTH = 230
+
+---A popup under a button holding a size slider (W:SizeSlider, 80% to 150%): for a window with no room for the slider
+---in its title bar. Clicking the button opens and closes it; a click elsewhere or Escape closes it.
+---@param opener table the button
+---@param title string
+---@param low number percent
+---@param high number percent
+---@param apply fun(scale: number, holder: table) as W:SizeSlider
+---@return table popup with .size, the slider (SetValue(percent); .pending while a drag waits)
+function W:SizePopup(opener, title, low, high, apply)
+	local popup = Popup(opener, POPUP_FILL, C.borderLight)
+	popup.title = Theme:Text(popup, "labelSmall", strupper(title))
+	popup.title:SetTextColor(1, 1, 1, 0.7)
+	popup.title:SetPoint("TOPLEFT", 14, -14)
+	popup.size = W:SizeSlider(popup, SIZE_POPUP_WIDTH - 28, low, high, apply)
+	popup.size:SetPoint("TOPLEFT", 14, -34)
+	popup:SetSize(SIZE_POPUP_WIDTH, 74)
+	popup:SetPoint("TOPRIGHT", opener, "BOTTOMRIGHT", 0, -4)
+	opener:HookScript("OnClick", function()
+		if popup:IsShown() then
+			popup:Hide()
+		else
+			popup:Open()
+		end
+	end)
+	return popup
+end
+
 -- EllesmereUI's multiselect boxes: a little lighter than the field, with a grey edge
 local MULTI_BOX, MULTI_EDGE = { 0.114, 0.106, 0.099, 1 }, { 0.4, 0.4, 0.4, 0.6 }
 local MULTI_ROW = 28

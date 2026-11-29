@@ -341,8 +341,15 @@ function private.BuildNearby(column)
 		RefreshNearby()
 	end, 60)
 	column:Row("Window background", private.opacity)
-	column:Row("Window size", private.SizeSlider(content, function() return NearbyShow().scale end, function(scale) Wanted.NearbyWindow:SetScale(scale) end),
-		"After combat, if you're in one.")
+	local nearbySize = private.SizeSlider(content, function() return NearbyShow().scale end, function(scale) Wanted.NearbyWindow:SetScale(scale) end)
+	-- The window's own size button and Shift + mouse wheel move it too
+	Wanted.NearbyWindow:OnScaleChanged(function(percent)
+		if not nearbySize.pending then
+			nearbySize:SetValue(percent)
+		end
+	end)
+	column:Row("Window size", nearbySize,
+		"After combat, if you're in one. Also on the Nearby window itself, beside its tabs, and Shift + mouse wheel over it changes it.")
 	private.autoHide = W:Segmented(content, {
 		{ key = "0", label = "Never" },
 		{ key = "120", label = "2m" },

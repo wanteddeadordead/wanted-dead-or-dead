@@ -18,6 +18,7 @@ local private = {
 	pendingShow = nil,
 	offset = 0,
 	compact = false,
+	scaleListeners = {},
 	combatFrame = CreateFrame("Frame"),
 }
 local WIDTH = 260
@@ -258,17 +259,45 @@ function Nearby:SetShown(shown)
 	end
 end
 
----Sizes the window (Settings), saved for the account, keeping it on screen; after combat, if in combat now (its rows
----are secure buttons).
+---Sizes the window (its size button, Shift + mouse wheel, Settings), saved for the account, keeping it on screen; after
+---combat, if in combat now (its rows are secure buttons).
 ---@param scale number 0.8 to 1.5
 function Nearby:SetScale(scale)
 	scale = Theme:ClampScale(scale)
 	private.Show().scale = scale
 	if InCombatLockdown() or not private.frame then
 		private.pendingScale = private.frame ~= nil
-		return
+	else
+		private.Settings().window = Theme:SetFrameScale(private.frame, scale) or private.Settings().window
 	end
-	private.Settings().window = Theme:SetFrameScale(private.frame, scale) or private.Settings().window
+	private.NotifyScale()
+end
+
+---Calls fn(percent) whenever the window's size is set, for the controls that show it (Settings follows the window's).
+function Nearby:OnScaleChanged(fn)
+	tinsert(private.scaleListeners, fn)
+end
+
+---Shows the size saved on the title bar's button and its slider, and tells the listeners.
+function private.NotifyScale()
+	local percent = floor(Theme:ClampScale(private.Show().scale) * 100 + 0.5)
+	if private.sizeButton then
+		private.sizeButton:SetText(percent.."%")
+	end
+	if private.sizePopup and not private.sizePopup.size.pending then
+		private.sizePopup.size:SetValue(percent)
+	end
+	W:RescalePopups()
+	for _, fn in ipairs(private.scaleListeners) do
+		fn(percent)
+	end
+end
+
+---One 5% step bigger (delta > 0) or smaller from the size saved, within 80% to 150%.
+function private.StepScale(delta)
+	local step = Theme.SIZE_STEP
+	local percent = floor(Theme:ClampScale(private.Show().scale) * 100 + 0.5) + (delta > 0 and step or -step)
+	Nearby:SetScale(percent / 100)
 end
 
 ---Lays the rows out again (after a display setting changed) and redraws.
@@ -378,16 +407,29 @@ function private.Create()
 	W:AttachTooltip(clear, "Clear", "Empty the Nearby list. Enemies still around come back on their next sighting.")
 
 	-- View tabs
+	-- 55 wide: W:Tabs fits the labels in what the four take, leaving room at the right for the size button
 	private.tabs = W:Tabs(frame, VIEWS, function(key)
 		private.Settings().tab = key
 		Nearby:Refresh()
-	end, 64)
+	end, 55)
 	private.tabs:SetPoint("TOPLEFT", 1, -28)
 	for _, button in ipairs(private.tabs.buttons) do
 		button:SetHeight(24)
 		button.label:SetFontObject(Theme.Fonts.small)
 	end
 	private.tabs:Select(private.Settings().tab or "nearby", true)
+
+	-- The window's size, right of the tabs (the title bar has no room): the size shown, a click opens its slider.
+	-- Shift + mouse wheel over the window changes it too. Not secure, so it works in combat (the size waits).
+	local sizeButton = W:Button(frame, "", "ghost", 40, 24, function() end)
+	sizeButton:SetPoint("TOPRIGHT", -1, -28)
+	sizeButton.label:SetFontObject(Theme.Fonts.small)
+	private.sizeButton = sizeButton
+	private.sizePopup = W:SizePopup(sizeButton, "Window size", Theme.SIZE_LOW, Theme.SIZE_HIGH, function(scale)
+		Nearby:SetScale(scale)
+	end)
+	W:Explain(sizeButton, "Window size", "Click for the slider. Shift + mouse wheel over the window changes it too, in 5% steps. In a fight the new size applies when it ends. Settings, Nearby window has it as Window size.", "ANCHOR_BOTTOM")
+	private.NotifyScale()
 
 	-- Your PvP status, under the tabs: can enemies attack you right now?
 	local pvp = CreateFrame("Frame", nil, frame)
@@ -445,6 +487,11 @@ function private.Create()
 	-- Scroll with the wheel (not in combat: the rows are secure and can't be re-pointed then)
 	frame:EnableMouseWheel(true)
 	frame:SetScript("OnMouseWheel", function(_, delta)
+		-- Shift + wheel sizes the window (in combat too: the size waits for the end of it); the plain wheel scrolls
+		if IsShiftKeyDown() then
+			private.StepScale(delta)
+			return
+		end
 		if InCombatLockdown() then
 			return
 		end

@@ -8052,6 +8052,51 @@ end)()
 	Fire("PLAYER_REGEN_ENABLED")
 	check(nearby:GetScale() == 1.3, "and applies after combat: "..nearby:GetScale())
 	ns.NearbyWindow:SetScale(1)
+
+	-- Shift + mouse wheel over the Nearby window: a 5% step within 80% to 150%; the plain wheel still scrolls
+	local realShift = IsShiftKeyDown
+	local function close(a, b) return math.abs(a - b) < 1e-9 end
+	local nearbyWheel = nearby._scripts.OnMouseWheel
+	check(nearbyWheel, "the Nearby window takes the mouse wheel")
+	IsShiftKeyDown = function() return true end
+	nearbyWheel(nearby, 1)
+	check(close(ns.db.settings.nearby.scale, 1.05) and close(nearby:GetScale(), 1.05), "Shift + wheel up: 105%: "..ns.db.settings.nearby.scale)
+	nearbyWheel(nearby, -1)
+	nearbyWheel(nearby, -1)
+	check(close(ns.db.settings.nearby.scale, 0.95), "two steps down: 95%")
+	for _ = 1, 10 do nearbyWheel(nearby, -1) end
+	check(close(ns.db.settings.nearby.scale, 0.8), "no smaller than 80%: "..ns.db.settings.nearby.scale)
+	for _ = 1, 20 do nearbyWheel(nearby, 1) end
+	check(close(ns.db.settings.nearby.scale, 1.5), "no larger than 150%: "..ns.db.settings.nearby.scale)
+	ns.NearbyWindow:SetScale(1)
+	inCombat = true
+	nearbyWheel(nearby, 1)
+	nearbyWheel(nearby, 1)
+	check(close(ns.db.settings.nearby.scale, 1.1) and nearby:GetScale() == 1, "in combat the steps add up and wait: "..ns.db.settings.nearby.scale)
+	inCombat = false
+	Fire("PLAYER_REGEN_ENABLED")
+	check(close(nearby:GetScale(), 1.1), "and apply after combat: "..nearby:GetScale())
+	IsShiftKeyDown = realShift
+	nearbyWheel(nearby, 1)
+	check(close(ns.db.settings.nearby.scale, 1.1), "the plain wheel doesn't size it")
+	ns.NearbyWindow:SetScale(1)
+
+	-- The size button reads the size, and Settings > Nearby window follows the window (and the reverse)
+	ns.UI:Show("settings")
+	local nearbyRow
+	for _, fs in ipairs(Mock.fontStrings) do
+		if fs._text == "Window size" and rawget(fs._parent, "control") and fs._parent.control.box then nearbyRow = fs._parent end
+	end
+	check(nearbyRow, "Settings, Nearby window has a Window size row")
+	if nearbyRow then
+		IsShiftKeyDown = function() return true end
+		nearbyWheel(nearby, 1)
+		IsShiftKeyDown = realShift
+		check(nearbyRow.control.box._text == "105%", "the settings slider reads the size the wheel set: "..tostring(nearbyRow.control.box._text))
+		nearbyRow.control.slider._scripts.OnValueChanged(nearbyRow.control.slider, 120)
+		check(close(ns.db.settings.nearby.scale, 1.2) and close(nearby:GetScale(), 1.2), "and the slider sizes the window")
+	end
+	ns.NearbyWindow:SetScale(1)
 	-- The TARGETED warning
 	ns.Alerts:SetHudScale(1.4)
 	check(ns.db.settings.detect.hudScale == 1.4 and _G.WantedTargetedHud:GetScale() == 1.4, "the warning's size applies and is saved")

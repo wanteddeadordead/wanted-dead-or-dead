@@ -613,6 +613,22 @@ function Bounties:SayPaid(claim, said)
 	return true
 end
 
+---When the poster first confirmed a claim (their earliest confirm of it that is their word and not a dispute), or nil: how
+---long the hunter has waited, whatever the poster said since.
+---@param claim table
+---@return number? serverTime
+function Bounties:GetConfirmedAt(claim)
+	local bounty = Store:Get(claim.data.bounty)
+	local first
+	for confirm in Store:Iterator("confirm") do
+		if bounty and confirm.data.claim == claim.id and confirm.origin == bounty.origin and not confirm.data.disputed
+			and Store:Authority(confirm) == "ok" and (not first or confirm.t < first) then
+			first = confirm.t
+		end
+	end
+	return first
+end
+
 ---Whether the poster says a confirmed claim was paid another way: their latest decision on it is a confirm saying so
 ---(GetDecision: only their own word counts, so one in anybody else's name is ignored).
 ---@param claim table

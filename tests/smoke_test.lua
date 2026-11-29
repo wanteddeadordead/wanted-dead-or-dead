@@ -12463,20 +12463,29 @@ end)()
 	Live("claim", "Mallory Claims", { bounty = b3.id, kill = "Mallory Claims:0", victim = "Player-9-CR3", zone = "Durotar", killT = t0 + 200 }, t0 + 950)
 	Live("claim", "Mallory Claims", { bounty = b3.id, kill = "Mallory Claims:0", victim = "Player-9-CR3", zone = "Durotar", killT = t0 + 495 }, t0 + 960)
 	check(B:GetWinningClaim(b3) == honest3, "so claim after claim with earlier kills doesn't take the bounty")
-	-- A copied claim: the same victim, a kill time 30 s before the honest one. A bystander's death naming no killer doesn't
-	-- back it while the honest hunter's party member names them as the killer of that death
+	-- A copied claim: the same victim, a kill time 29 s before the honest one, on a bystander's death naming no killer. It
+	-- ranks below the honest claim, whose party member names the honest hunter as the killer
 	local bN = Live("bounty", "Cr Poster", { target = "Player-9-CRN", targetName = "Cr Copy", amount = 5000 }, t0)
 	local honestN = Live("claim", "Honest Hunter", { bounty = bN.id, kill = "Honest Hunter:0", victim = "Player-9-CRN", zone = "Durotar", killT = t0 + 500 }, t0 + 501)
 	Death("Cr Party", "Player-9-CRN", t0 + 500, { killer = "Player-9-HONEST", killerName = "Honest Hunter" })
 	Death("Cr Bystander", "Player-9-CRN", t0 + 501)
 	local copied = Live("claim", "Mallory Claims", { bounty = bN.id, kill = "Mallory Claims:0", victim = "Player-9-CRN", zone = "Durotar", killT = t0 + 471 }, t0 + 600)
-	check(#B:GetWitnesses(copied) == 0 and #B:GetWitnesses(honestN) == 2, "a bystander's record backs nobody once another record of the death names a different killer")
+	check(#B:GetWitnesses(copied) == 1 and #B:GetWitnesses(honestN) == 2 and B:GetWitnessRank(honestN) > B:GetWitnessRank(copied),
+		"a claim a witness names ranks above one only a bystander's nameless record backs")
 	check(B:GetWinningClaim(bN) == honestN and M:GetBountyInfo(bN).claim == honestN, "so a copied claim with an earlier kill time doesn't take the bounty")
 	-- With no record naming anyone, a bystander's record still witnesses, as before
 	local bQ = Live("bounty", "Cr Poster", { target = "Player-9-CRQ", targetName = "Cr Quiet", amount = 5000 }, t0)
 	local quiet = Live("claim", "Honest Hunter", { bounty = bQ.id, kill = "Honest Hunter:0", victim = "Player-9-CRQ", zone = "Durotar", killT = t0 + 500 }, t0 + 501)
 	Death("Cr Bystander", "Player-9-CRQ", t0 + 501)
 	check(B:GetClaimLevel(quiet) == 2, "a death naming no killer witnesses when nothing names another")
+	-- A record naming a made-up killer takes no witness from anyone (W1), and its sender's own claim on that death,
+	-- filed later, doesn't take the bounty from the honest hunter (W2): it ties on the same bystanders and is marked so
+	Death("Cr Bystander Two", "Player-9-CRQ", t0 + 502)
+	Death("Zz Griefer Alt", "Player-9-CRQ", t0 + 503, { killer = "Player-9-NOBODY", killerName = "No Body" })
+	check(B:GetClaimLevel(quiet) == 2 and #B:GetWitnesses(quiet) == 2, "a death naming someone else takes no witness from a claim")
+	local grief = Live("claim", "Zz Griefer", { bounty = bQ.id, kill = "Zz Griefer:0", victim = "Player-9-CRQ", zone = "Durotar", killT = t0 + 510 }, t0 + 600)
+	check(B:GetWinningClaim(bQ) == quiet and B:GetContest(bQ)[1] == "Zz Griefer" and B:GetClaimLevel(grief) == 2,
+		"a later claim on the same bystanders ties at best, loses on the id, and the poster is told it's contested")
 	-- Ranking witnessed claims: a witness naming the hunter first, then the backing death's own time, never the claimant's
 	-- kill time. A copy of the honest claim, 29 s earlier, on the same bystander's record (nothing names anyone): the two
 	-- rest on the same death, so the lower claim id takes it and the poster is told it's contested
@@ -12566,6 +12575,21 @@ end)()
 	-- someone else add nothing
 	local tally = ns.Reputation:GetTally("Mallory Claims").claims
 	check(tally == 3, "claims that don't count add nothing, and claim after claim on one bounty counts once: "..tostring(tally))
+	-- A paid hunter's extra claim on the same bounty, with a lower id, doesn't turn the poster's paid bounty into a
+	-- pending one on the poster's record (R1)
+	local bR = Live("bounty", "Rep Poster", { target = "Player-9-CRR", targetName = "Cr Paid", amount = 5000 }, t0)
+	Death("Cr Bystander", "Player-9-CRR", t0 + 500)
+	for _ = 1, 8 do
+		Live("pass", "Rep Hunter", { bounty = "Nobody:1" }, t0 + 400)
+	end
+	local paidClaim = Live("claim", "Rep Hunter", { bounty = bR.id, kill = "Rep Hunter:0", victim = "Player-9-CRR", zone = "Durotar", killT = t0 + 500 }, t0 + 501)
+	Live("payment", "Rep Poster", { claim = paidClaim.id, bounty = bR.id, to = "Rep Hunter", amount = 5000, side = "payer" }, t0 + 700)
+	local before = ns.Reputation:GetTally("Rep Poster")
+	-- Its id ("Rep Hunter:10") sorts before the paid one's ("Rep Hunter:9")
+	local extra = Live("claim", "Rep Hunter", { bounty = bR.id, kill = "Rep Hunter:0", victim = "Player-9-CRR", zone = "Durotar", killT = t0 + 495 }, t0 + 800)
+	local after = ns.Reputation:GetTally("Rep Poster")
+	check(extra.id < paidClaim.id and S:Get(extra.id) and before.paid == 1 and after.paid == 1 and after.pending == 0 and ns.Reputation:GetTally("Rep Hunter").earned == 5000,
+		"a paid claim stays the one that counts on both records: paid "..before.paid.." -> "..after.paid..", pending "..after.pending)
 	-- Many relayed claims on one bounty: only the ones that count have their witnesses looked up
 	local b10 = Live("bounty", "Cr Poster", { target = "Player-9-CR10", targetName = "Cr Ten", amount = 5000 }, t0)
 	for i = 1, 200 do

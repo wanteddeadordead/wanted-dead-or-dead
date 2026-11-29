@@ -100,27 +100,42 @@ function Reputation:AddTallySource(source)
 	tinsert(private.sources, source)
 end
 
--- How a hunter's claims on one bounty rank when only one of them counts for their record: the poster's word first
--- (confirmed, then disputed), then witnessed, then lone
+-- How a hunter's claims on one bounty rank when only one of them counts for their record: paid first, then the poster's
+-- word (confirmed, then disputed), then witnessed, then lone
 local CLAIM_RANK = { [3] = 4, [0] = 3, [2] = 2, [1] = 1 }
+local PAID_RANK = 5
 
 ---The claims that count for records since a time (1.33.0): only claims that count for their bounty (Bounties:ClaimCounts;
 ---one that doesn't counts for nobody, nor does a dispute of it, since anyone can write a claim in a hunter's name where no
----key of theirs is known), and of a hunter's claims on one bounty only the best (CLAIM_RANK), so filing claim after claim
----adds nothing, and an extra claim written in their name can't lower what their own one earns.
+---key of theirs is known), and of a hunter's claims on one bounty only the best (PAID_RANK, CLAIM_RANK; on a tie the
+---claim the bounty goes to, then the lower id), so filing claim after claim adds nothing, and an extra claim written in
+---their name can't lower what their own one earns, nor turn the poster's paid bounty back into a pending one.
 ---@param since number
 ---@return table[] claims
 function private.CountedClaims(since)
-	local best, order = {}, {}
+	local best, order, winners = {}, {}, {}
+	local function Wins(claim)
+		local id = claim.data.bounty
+		if winners[id] == nil then
+			local bounty = Store:Get(id)
+			winners[id] = bounty and Bounties:GetWinningClaim(bounty) or false
+		end
+		return winners[id] == claim
+	end
 	for claim in Store:Iterator("claim") do
 		if claim.t >= since and type(claim.data.bounty) == "string" and Bounties:ClaimCounts(claim) then
 			local key = claim.origin.."\0"..claim.data.bounty
-			local rank = CLAIM_RANK[Bounties:GetClaimLevel(claim)] or 0
+			local rank = Payments:GetForClaim(claim.id) and PAID_RANK or CLAIM_RANK[Bounties:GetClaimLevel(claim)] or 0
 			local held = best[key]
 			if not held then
 				tinsert(order, key)
 			end
-			if not held or rank > held.rank or (rank == held.rank and claim.id < held.claim.id) then
+			local better = not held or rank > held.rank
+			if held and rank == held.rank then
+				local wins, heldWins = Wins(claim), Wins(held.claim)
+				better = wins ~= heldWins and wins or (wins == heldWins and claim.id < held.claim.id)
+			end
+			if better then
 				best[key] = { claim = claim, rank = rank }
 			end
 		end

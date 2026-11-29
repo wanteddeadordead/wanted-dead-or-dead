@@ -776,8 +776,7 @@ function private.ClaimLate(bounty)
 end
 
 ---Other clients that recorded the same death as a claim's kill (same victim, same place, within the window, on a
----guild bounty in that guild, and naming the claim's hunter as the killer, or naming no killer while no record of the
----death names anyone else: NamesClaimant). Only
+---guild bounty in that guild, and naming the claim's hunter as the killer or naming no killer: NamesClaimant). Only
 ---a death record that is its origin's own word counts (Store:IsTrusted): one relayed by another player could be
 ---forged by them to make a claim look witnessed.
 ---@param claim table
@@ -792,22 +791,16 @@ function Bounties:GetWitnesses(claim)
 	-- On a guild bounty the witness must have seen the victim in that guild: the hunter's word for it isn't enough
 	local bounty = Store:Get(claim.data.bounty)
 	local guild = bounty and bounty.data.guild
-	local deaths, otherKiller = {}, false
+	local namedAt, quietAt
 	for _, death in ipairs(private.DeathsOf(claim.data.victim)) do
 		local data = death.data
+		local names = private.NamesKiller(data)
+		-- A death naming someone else as the killer backs nothing for this claim, and takes nothing from it either: a
+		-- record naming anyone can be written by anyone. A copied claim on a bystander's record ranks below one a witness
+		-- names (GetWitnessRank)
 		if death.origin ~= claim.origin and data.victim == claim.data.victim and data.zone == claim.data.zone
 			and type(claim.data.killT) == "number" and abs(death.t - claim.data.killT) <= WITNESS_WINDOW and Store:IsTrusted(death)
-			and (not guild or data.victimGuild == guild) then
-			tinsert(deaths, death)
-			otherKiller = otherKiller or (private.NamesKiller(data) and not private.NamesClaimant(data, claim))
-		end
-	end
-	local namedAt, quietAt
-	for _, death in ipairs(deaths) do
-		-- A death naming no killer backs the claim only while no record of that death names someone else as the killer:
-		-- else a hunter could copy another's claim on the target and take their kill on a bystander's word
-		local names = private.NamesKiller(death.data)
-		if names and private.NamesClaimant(death.data, claim) or not names and not otherKiller then
+			and (not guild or data.victimGuild == guild) and (not names or private.NamesClaimant(data, claim)) then
 			if not seen[death.origin] then
 				seen[death.origin] = true
 				tinsert(witnesses, death.origin)

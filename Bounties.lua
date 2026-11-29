@@ -1040,6 +1040,8 @@ local BANNER_CAP, BANNER_CAP_SECONDS = 3, 600
 local WITNESS_WAIT_SECONDS = 120
 -- The most announced bounties kept per character
 local ANNOUNCED_MAX = 200
+-- The most claims on one bounty a reminder looks at
+local PICK_MAX = 50
 -- How soon a banner held back (a fight, an instance, a dialog) is tried again
 local RETRY_SECONDS = 5
 local WITNESS_RETRY_SECONDS = 15
@@ -1091,12 +1093,21 @@ end
 ---claim, else the confirmed one, else the witnessed one with the earliest kill, else the lone one with the earliest kill
 ---(each in its window, and only a claim that is its hunter's word). The reminders use it so a claim that wins the bounty
 ---but isn't about its target can't hide an honest one behind it.
+---Only the first PICK_MAX claims on a bounty are looked at.
 ---@param bounty table
 ---@param accept fun(claim: table): boolean
 ---@return table? claim
 function private.PickClaim(bounty, accept)
 	local paid, confirmed, witnessed, lone
+	local looked = 0
 	for claim in Store:Iterator("claim") do
+		if claim.data.bounty == bounty.id then
+			-- However many claims a bounty has, the work stays bounded
+			looked = looked + 1
+			if looked > PICK_MAX then
+				break
+			end
+		end
 		if claim.data.bounty == bounty.id and Store:Authority(claim) == "ok" and accept(claim) then
 			local level = Bounties:GetClaimLevel(claim)
 			if Wanted.Payments:GetForClaim(claim.id, true) then
@@ -1124,9 +1135,13 @@ end
 ---@return number? level 1 or 2 (to decide), 3 (confirmed, to pay)
 function private.WaitingClaim(bounty, strict)
 	local claim = private.PickClaim(bounty, function(c)
-		return Bounties:GetClaimLevel(c) == 3 or private.TargetMatches(c, bounty, strict)
+		return private.TargetMatches(c, bounty) or Bounties:GetClaimLevel(c) == 3
 	end)
 	if not claim or Store:IsTest(claim) or Wanted.Payments:GetForClaim(claim.id) then
+		return nil
+	end
+	-- The death record is looked for in the one claim picked, not in every claim
+	if strict and Bounties:GetClaimLevel(claim) ~= 3 and not private.TargetMatches(claim, bounty, true) then
 		return nil
 	end
 	local level = Bounties:GetClaimLevel(claim)

@@ -182,6 +182,11 @@ end
 ---@param item table? a claim item, or nil for a row now showing a bounty
 function Rows:ExplainClaim(row, item)
 	local hint = item and CLAIM_HINTS[item.label]
+	-- A claim the poster says was paid: how long since they confirmed it comes first
+	if hint and item.label == "Poster says it was paid" and type(item.confirmedAt) == "number" then
+		local days = floor(max(GetServerTime() - item.confirmedAt, 0) / 86400)
+		hint = format("Confirmed %s. Poster says it was paid. %s", days < 1 and "today" or days == 1 and "1 day ago" or (days.." days ago"), hint)
+	end
 	local active = hint and WAITING_LABELS[item.label] and Rows:PosterActivity(item.poster)
 	W:Explain(row, hint and item.label, hint and active and (hint.."\n"..active) or hint, "ANCHOR_RIGHT")
 end

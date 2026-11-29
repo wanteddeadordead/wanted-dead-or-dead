@@ -454,6 +454,8 @@ function Model:GetMyClaims()
 				elseif level == 3 and Bounties:SaysPaid(claim) then
 					-- The poster says it was paid another way: never Paid without a payment record, and not Overdue either
 					item.label, item.color, item.order = "Poster says it was paid", C.amber, 0
+					-- How long ago the poster confirmed it: saying it was paid never makes an overdue claim look fresh
+					item.confirmedAt = Bounties:GetConfirmedAt(claim)
 				elseif Payments:IsUnpaid(claim) then
 					item.label, item.color, item.order = "Overdue", C.red, 0
 				elseif level == 3 then

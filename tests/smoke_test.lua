@@ -12627,6 +12627,9 @@ end)()
 	clock = clock + 3 * 86400
 	check(MyLabel(myS) == "Overdue", "a confirmed claim unpaid for days is Overdue: "..tostring(MyLabel(myS)))
 	Live("confirm", "Said Poster", { claim = myS.id, said = true }, t0 + 300)
+	local saidItem
+	for _, item in ipairs(M:GetMyClaims()) do if item.claim == myS then saidItem = item end end
+	check(saidItem and saidItem.confirmedAt == t0 + 200, "the hunter's item keeps when the poster first confirmed: "..tostring(saidItem and saidItem.confirmedAt))
 	check(MyLabel(myS) == "Poster says it was paid" and not P:GetForClaim(myS.id) and M:GetMySummary().owed >= 5000,
 		"the poster says it was paid: not Overdue, not Paid, still owed to us: "..tostring(MyLabel(myS)))
 	-- Someone else's record saying so means nothing
@@ -22186,6 +22189,10 @@ print("wanted smoke: report answers checks pass")
 	check(Hint("Confirmed") == "The poster agreed. Wanted reminds them at login and at mailboxes until they pay.", "Confirmed hint")
 	check(Hint("Overdue") == "Still unpaid 2 days after the claim.", "Overdue hint")
 	check(Hint("Poster says it was paid") == "Check your mail and trades. If nothing arrived, tell the poster.", "the said-paid hint")
+	ns.Rows:UpdateClaim(row, { amount = 5000, targetName = "Sneaky Pete", bounty = { data = {} }, poster = "Nobody Known", t = clock - 60,
+		label = "Poster says it was paid", color = C.amber, confirmedAt = clock - 5 * DAY - 60 })
+	check(row.tooltipText == "Confirmed 5 days ago. Poster says it was paid. Check your mail and trades. If nothing arrived, tell the poster.",
+		"the said-paid hint says how long since the poster confirmed: "..tostring(row.tooltipText))
 	check(Hint("Contested") == "Another bounty hunter claims the same kill, backed by the same witness. The poster decides whose it was.", "Contested hint")
 	check(Hint("Not counted"):find("doesn't count for the bounty", 1, true), "Not counted hint")
 	-- When the poster was last seen: from the newest record held by them

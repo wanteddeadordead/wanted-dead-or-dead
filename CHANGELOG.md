@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A claim the poster says was paid another way now tells the hunter how long ago the poster confirmed it, in its hint and tooltip.
+
 ## [1.33.0] - 2026-11-29
 
 - Wanted now counts each character's honorable kills by where you earned them: in the world, or in battlegrounds and arenas. It counts from the day you install this version; kills from before, or made without Wanted running, are in neither. /wanted hksplit shows your numbers. The Wanted app sends them to wanteddeadordead.com for its World HKs ladder (needs a Wanted app that reads them).

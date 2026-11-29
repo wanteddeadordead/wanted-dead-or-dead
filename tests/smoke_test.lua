@@ -21250,10 +21250,12 @@ print("wanted smoke: report answers checks pass")
 	for i = 1, 4 do Claimed("Cap Hunter "..i, "Cap Target "..i, 30000) end
 	Drain()
 	check(#warns == count + 3, "three banners in ten minutes, not four: "..(#warns - count))
+	check(not ns.Bounties:GetReminderState().announced[ns.Store:Get(ns.Bounties:GetWaiting()[4].bounty.id).id], "the fourth is not marked announced while it waits")
 	clock = clock + 700
-	Claimed("Cap Hunter 5", "Cap Target 5", 30000)
 	Drain()
-	check(#warns == count + 4, "and again once the ten minutes are over")
+	check(#warns == count + 4 and warns[#warns]:find("Cap Hunter 4 killed", 1, true), "the fourth shows once the ten minutes are over: "..(#warns - count))
+	Drain()
+	check(#warns == count + 4, "and only once")
 
 	-- Waits out a fight, an instance, another dialog and an update lock
 	local function Blocked(name, on, off)

@@ -12342,6 +12342,23 @@ end)()
 	-- Mallory's claims that count: her first on Cr Two and her first on Cr Three; the other five add nothing
 	local tally = ns.Reputation:GetTally("Mallory Claims").claims
 	check(tally == 2, "claims that don't count add nothing to a hunter's record: "..tostring(tally))
+	-- Many relayed claims on one bounty: only the ones that count have their witnesses looked up
+	local b10 = Live("bounty", "Cr Poster", { target = "Player-9-CR10", targetName = "Cr Ten", amount = 5000 }, t0)
+	for i = 1, 200 do
+		Live("claim", "Spam Hunter "..i, { bounty = b10.id, kill = "x:0", victim = "Player-9-SPAM"..i, zone = "Durotar", killT = t0 + i }, t0 + 300)
+	end
+	local real = Live("claim", "Honest Hunter", { bounty = b10.id, kill = "Honest Hunter:0", victim = "Player-9-CR10", zone = "Durotar", killT = t0 + 400 }, t0 + 401)
+	local looked, realWitnesses = 0, B.GetWitnesses
+	B.GetWitnesses = function(self, claim) looked = looked + 1 return realWitnesses(self, claim) end
+	local winner = B:GetWinningClaim(b10)
+	B.GetWitnesses = realWitnesses
+	check(winner == real and looked == 1, "of 201 claims only the one that counts has its witnesses looked up: "..looked)
+	-- The witness lookup reads the victim's deaths from an index kept as deaths arrive
+	check(#B:GetWitnesses(real) == 0, "no witness yet")
+	Death("Late Witness", "Player-9-CR10", t0 + 401)
+	check(#B:GetWitnesses(real) == 1, "a death arriving after the index was built is found")
+	S:FreshStart()
+	check(#B:GetWitnesses(real) == 0, "and a fresh start forgets them")
 	S:FreshStart()
 end)()
 -- A payment counts only between the claim's poster and hunter, with at least what's owed: not any mail with the right

@@ -15,8 +15,8 @@ local SPLIT_MATCH_GRACE = 60
 -- A larger rise at once is a count the client only now gave: a new starting point, nothing credited
 local SPLIT_MAX_AT_ONCE = 25
 -- The first rise after a loading screen, an unreadable count or a reset is credited only up to this (each kill
--- normally raises the count by one): a larger one is a count the client held back
-local SPLIT_MAX_FIRST = 3
+-- raises the count by one, with an event of its own): a larger one is a count the client held back, e.g. 0 then N
+local SPLIT_MAX_FIRST = 1
 
 BlizzRank.MAX_RANK = 14
 BlizzRank.FACTION = 2800 -- PVP_RANK_POINTS_FACTION_ID in Blizzard's PVPRankFrame.lua (a local there)
@@ -184,6 +184,14 @@ Wanted:RegisterCommand("hksplit", "Your honorable kills Wanted saw earned in the
 	if not world then
 		Wanted:Print("Honorable kills: Wanted hasn't read your count on this character yet.")
 		return
+	end
+	local split = private.split
+	if not split.last then
+		Wanted:Print("Today's honorable kills: not read yet. Kills now are not counted.")
+	elseif not split.settled then
+		Wanted:Print("Today's honorable kills: %d read; counting starts in a few seconds.", split.last)
+	else
+		Wanted:Print("Today's honorable kills: %d read; counting.", split.last)
 	end
 	local ok, lifetime = pcall(GetPVPLifetimeStats)
 	lifetime = ok and private.Readable(lifetime) and private.Number(lifetime) or nil

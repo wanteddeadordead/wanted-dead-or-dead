@@ -14,12 +14,24 @@ local private = {
 	frame = CreateFrame("Frame"),
 	pendingSend = nil, -- { claimId, recipient, amount, at, closedAt } between SendMail and MAIL_SEND_SUCCESS (or MAIL_FAILED)
 	seenInbox = {}, -- claim id -> true once recorded from the inbox
+	loginPending = false, -- the login box is waiting its turn, so a claim's banner waits for it (Bounties)
+	mailOpen = false, -- a mailbox is open
+	mailVisit = 0, -- counts mailbox visits, so a late timer knows its visit is over
+	mailPrompted = false, -- this visit has had its prompt
+	mailQuiet = false, -- "Not now" was pressed: no more mailbox prompts until the next login
 }
 local SUBJECT_PREFIX = "Wanted bounty "
 local UNPAID_AFTER_SECONDS = 48 * 60 * 60
 -- How long the game may take to say our send went through (or failed), and to say so after the mailbox closed
 local SEND_ANSWER_SECONDS = 30
 local CLOSE_GRACE_SECONDS = 10
+-- Reminders (below)
+local LOGIN_DELAY_SECONDS = 20 -- after the first load, so the loading screen, What's New and the app prompt come first
+local LOGIN_GAP_SECONDS = 6 * 60 * 60 -- the login box comes at most this often per character
+local LOGIN_LINES = 3 -- items the login box lists, then "and N more"
+local RETRY_SECONDS = 5 -- how soon a box held back is tried again
+local MAIL_DELAY_SECONDS = 0.5 -- after the mailbox opens, for the game's own windows to settle
+local MAIL_RETRY_SECONDS = 2
 
 
 
@@ -32,10 +44,15 @@ function Payments:OnEnable()
 	private.frame:RegisterEvent("MAIL_FAILED")
 	private.frame:RegisterEvent("MAIL_CLOSED")
 	private.frame:RegisterEvent("MAIL_INBOX_UPDATE")
+	private.frame:RegisterEvent("MAIL_SHOW")
 	private.frame:SetScript("OnEvent", Wanted:Timed("Payments events", private.OnEvent))
 	-- If another addon replaced the SendMail global with a wrapper that calls the original, this hook lands on
 	-- the wrapper and still runs for every send
 	hooksecurefunc("SendMail", private.OnSendMail)
+	-- Only the first load of a session (not a /reload or a zone) asks about what waits (Reminders)
+	private.worldFrame = private.worldFrame or CreateFrame("Frame")
+	private.worldFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+	private.worldFrame:SetScript("OnEvent", Wanted:Timed("Payments login", private.OnWorld))
 end
 
 function Payments:Status()
@@ -61,7 +78,10 @@ function private.OnEvent(_, event, ...)
 		if pending and itemID == nil and GetTime() - pending.at <= SEND_ANSWER_SECONDS then
 			private.pendingSend = nil
 		end
+	elseif event == "MAIL_SHOW" then
+		private.OnMailShow()
 	elseif event == "MAIL_CLOSED" then
+		private.mailOpen = false
 		-- A send can still be on its way when the mailbox closes: it counts if the game says so soon after
 		if private.pendingSend then
 			private.pendingSend.closedAt = private.pendingSend.closedAt or GetTime()
@@ -261,6 +281,8 @@ function private.OnSendSuccess()
 		side = "payer",
 	})
 	Wanted:Print("Paid %s to %s for claim %s.", Bounties:FormatMoney(pending.amount), pending.recipient, pending.claimId)
+	-- The next payment owed, if any, once the game has cleared its mail form
+	private.OfferNextPayment()
 end
 
 
@@ -310,6 +332,191 @@ function private.ScanInbox()
 			end
 		end
 	end
+end
+
+
+
+-- ============================================================================
+-- Reminders: at login and at a mailbox
+-- ============================================================================
+
+-- A poster who owes money or has a claim to decide is asked at the first login of a session (one box, at most every
+-- six hours) and at every mailbox (one box a visit, a payment owed first). There is no setting to turn them off:
+-- they end when the poster confirms and pays, or disputes, or the claim is beaten (Bounties:GetWaiting).
+
+---Whether the login box is waiting for its turn (a claim's banner waits for it: the box says it too).
+---@return boolean
+function Payments:IsLoginBoxPending()
+	return private.loginPending
+end
+
+---How long ago, in days: "today", "1 day ago", "4 days ago".
+---@param t number a server time
+---@return string
+function private.Ago(t)
+	local days = floor(max(GetServerTime() - t, 0) / 86400)
+	return days < 1 and "today" or days == 1 and "1 day ago" or (days.." days ago")
+end
+
+---One line of the login box.
+---@param item table from Bounties:GetWaiting
+---@return string
+function private.Line(item)
+	local money = Bounties:FormatMoney(item.owed)
+	if item.pay then
+		return format("You confirmed %s's kill %s and owe them %s. Pay at any mailbox: Wanted fills in the mail.", item.hunter, private.Ago(item.decidedAt), money)
+	end
+	return format("%s claims your %s bounty on %s (%s). Confirm or dispute it.", item.hunter, money, item.target, private.Ago(item.t))
+end
+
+function private.OnWorld(_, _, isInitialLogin)
+	if not isInitialLogin then
+		return
+	end
+	private.mailQuiet = false
+	local state = Bounties:GetReminderState()
+	local now = GetServerTime()
+	-- Asked within the last six hours (a clock set back counts as long ago)
+	if state.askedAt and now >= state.askedAt and now - state.askedAt < LOGIN_GAP_SECONDS then
+		return
+	end
+	private.loginPending = true
+	C_Timer.After(LOGIN_DELAY_SECONDS, private.TryLoginBox)
+end
+
+---The login box, when nothing is in the way: queued behind a fight, an instance, another dialog, What's New, the tour, a
+---bounty request from Discord and a required update. Nothing waiting, no box.
+function private.TryLoginBox()
+	local Catchup = Wanted.Catchup
+	if not Bounties:CanInterrupt() or (Catchup and Catchup:HasRequest()) then
+		C_Timer.After(RETRY_SECONDS, private.TryLoginBox)
+		return
+	end
+	private.loginPending = false
+	Bounties:PruneReminders()
+	local items = Bounties:GetWaiting()
+	if #items == 0 then
+		return
+	end
+	local state = Bounties:GetReminderState()
+	state.askedAt = GetServerTime()
+	-- The box tells of every claim to decide: no banner for them as well
+	local lines = {}
+	for i, item in ipairs(items) do
+		if not item.pay then
+			state.announced[item.claim.id] = true
+		end
+		if i <= LOGIN_LINES then
+			tinsert(lines, private.Line(item))
+		end
+	end
+	if #items > LOGIN_LINES then
+		tinsert(lines, format("and %d more.", #items - LOGIN_LINES))
+	end
+	Wanted:Log("Payments: login box with %d waiting", #items)
+	Wanted.Widgets:Dialog({
+		title = "Wanted: your bounties need you",
+		text = table.concat(lines, "\n\n"),
+		width = 460,
+		confirmLabel = "Open Your bounties",
+		cancelLabel = "Later",
+		onConfirm = function() Wanted.UI:Show("mine") end,
+	})
+end
+
+function private.OnMailShow()
+	private.mailOpen = true
+	private.mailVisit = private.mailVisit + 1
+	private.mailPrompted = false
+	local visit = private.mailVisit
+	C_Timer.After(MAIL_DELAY_SECONDS, function() private.TryMailBox(visit, false) end)
+end
+
+---The next payment owed, oldest first, else (unless payOnly) the next claim to decide.
+---@param payOnly boolean?
+---@return table? item from Bounties:GetWaiting
+function private.NextMailItem(payOnly)
+	local decide
+	for _, item in ipairs(Bounties:GetWaiting()) do
+		if item.pay then
+			return item
+		end
+		decide = decide or item
+	end
+	return not payOnly and decide or nil
+end
+
+---The mailbox box for this visit when something waits and nothing is in the way (tried again every couple of seconds
+---while the mailbox stays open). One a visit; "Not now" ends them until the next login.
+---@param visit number
+---@param payOnly boolean? offering the next payment after one was sent or a claim confirmed: no claim to review
+function private.TryMailBox(visit, payOnly)
+	if visit ~= private.mailVisit or not private.mailOpen or private.mailPrompted or private.mailQuiet then
+		return
+	end
+	local item = private.NextMailItem(payOnly)
+	if not item then
+		return
+	end
+	if not Bounties:CanInterrupt() or not (MailFrame and MailFrame:IsShown()) then
+		C_Timer.After(MAIL_RETRY_SECONDS, function() private.TryMailBox(visit, payOnly) end)
+		return
+	end
+	private.mailPrompted = true
+	if item.pay then
+		private.AskToPay(item)
+	else
+		private.AskToReview(item)
+	end
+end
+
+---After a payment went out (or a claim was confirmed at the mailbox): the next payment owed, if any.
+function private.OfferNextPayment()
+	if not private.mailOpen then
+		return
+	end
+	private.mailPrompted = false
+	local visit = private.mailVisit
+	C_Timer.After(1, function() private.TryMailBox(visit, true) end)
+end
+
+function private.NotNow()
+	private.mailQuiet = true
+end
+
+function private.AskToPay(item)
+	Wanted.Widgets:Dialog({
+		title = "Pay "..item.hunter,
+		text = format("You owe %s %s for the bounty on %s.", item.hunter, Bounties:FormatMoney(item.owed), item.target),
+		confirmLabel = "Fill in the mail",
+		cancelLabel = "Not now",
+		onConfirm = function()
+			local ok, err = Payments:Prefill(item.claim)
+			if ok then
+				Wanted:Print("Mail to %s filled in with %s. Check it and press Send.", item.hunter, Bounties:FormatMoney(item.owed))
+			else
+				Wanted:Print("Cannot fill in the mail: %s.", tostring(err))
+			end
+		end,
+		onCancel = private.NotNow,
+	})
+end
+
+function private.AskToReview(item)
+	Wanted.Widgets:Dialog({
+		title = "Wanted: a claim waits for you",
+		text = format("%s claims your %s bounty on %s. Review it now?", item.hunter, Bounties:FormatMoney(item.owed), item.target),
+		confirmLabel = "Review",
+		cancelLabel = "Not now",
+		onConfirm = function()
+			-- The existing Confirm dialog; confirming goes on to the payment
+			local info = Wanted.Model:GetBountyInfo(item.bounty)
+			if info.claim and info.claim.id == item.claim.id and info.mine then
+				Wanted.Rows:DoAction("confirm", info, private.OfferNextPayment)
+			end
+		end,
+		onCancel = private.NotNow,
+	})
 end
 
 

@@ -38,6 +38,8 @@ function Bounties:OnEnable()
 	Store:OnRecord("bounty", private.LearnTarget)
 	Store:OnRecord("bounty", private.OnBountyNews)
 	Store:OnRecord("raise", private.OnBountyNews)
+	Store:OnRecord("claim", private.OnClaimNews)
+	Store:OnRecord("confirm", private.OnDecisionNews)
 end
 
 ---What a bounty says about its target (the poster's notes when they posted it), for a client that doesn't know
@@ -223,6 +225,9 @@ function Bounties:OnVerified(record)
 	private.openCache = nil
 	if record.kind == "bounty" or record.kind == "raise" then
 		private.OnBountyNews(record, false)
+	elseif record.kind == "claim" then
+		-- It counts now, so it may be the claim that wins the bounty, and news for its poster
+		private.OnClaimNews(record, false)
 	end
 end
 
@@ -583,6 +588,7 @@ function Bounties:Decide(claim, disputed)
 	if not bounty or bounty.origin ~= Store:GetOrigin() then
 		return false
 	end
+	Bounties:GetReminderState().announced[claim.id] = nil
 	Store:NewRecord("confirm", { claim = claim.id, disputed = disputed or nil })
 	if disputed then
 		Store:NewRecord("mark", { about = claim.origin, category = "disputed claim", evidence = claim.id })
@@ -986,22 +992,32 @@ function Bounties:IsInWindow(claim, bounty)
 		and killT < (private.WithdrawnAt(bounty) or math.huge)
 end
 
+---The poster's decision on a claim: their latest confirm record (by time, then by seq), or nil. Only their word
+---decides (Store:Authority): one in their name that isn't signed with their key, or not checked yet, is no decision.
+---@param claim table
+---@return table? confirm
+function Bounties:GetDecision(claim)
+	local bounty = Store:Get(claim.data.bounty)
+	if not bounty then
+		return nil
+	end
+	local decision
+	for confirm in Store:Iterator("confirm") do
+		if confirm.data.claim == claim.id and confirm.origin == bounty.origin and Store:Authority(confirm) == "ok"
+			and (not decision or confirm.t > decision.t or (confirm.t == decision.t and confirm.seq > decision.seq)) then
+			decision = confirm
+		end
+	end
+	return decision
+end
+
 ---The claim's level: 1 own client, 2 witnessed (a trusted witness, the victim's own record included), 3 confirmed
 ---by the poster. Disputed returns 0.
 ---@param claim table
 ---@return number
 function Bounties:GetClaimLevel(claim)
-	local bounty = Store:Get(claim.data.bounty)
-	-- The poster's latest decision stands (by time, then by seq), so every client agrees whatever order they came in.
-	-- Only their word decides (Store:Authority): one in their name that isn't signed with their key, or not checked yet,
-	-- is no decision
-	local decision
-	for confirm in Store:Iterator("confirm") do
-		if confirm.data.claim == claim.id and bounty and confirm.origin == bounty.origin and Store:Authority(confirm) == "ok"
-			and (not decision or confirm.t > decision.t or (confirm.t == decision.t and confirm.seq > decision.seq)) then
-			decision = confirm
-		end
-	end
+	-- The poster's latest decision stands, so every client agrees whatever order they came in
+	local decision = Bounties:GetDecision(claim)
 	if decision then
 		return decision.data.disputed and 0 or 3
 	end
@@ -1009,6 +1025,213 @@ function Bounties:GetClaimLevel(claim)
 		return 2
 	end
 	return 1
+end
+
+
+
+-- ============================================================================
+-- Reminders: claims waiting on the poster
+-- ============================================================================
+
+-- A banner shows for about this long (Alerts), so the next one waits for it
+local BANNER_SECONDS = 5
+-- How soon a banner held back (a fight, an instance, a dialog) is tried again
+local RETRY_SECONDS = 5
+
+---This character's saved reminder state (WantedDB.reminders, docs/DATA.md): { askedAt = server time the login box was
+---last shown, announced = { [claim id] = true } }. Made when missing or malformed.
+---@return table
+function Bounties:GetReminderState()
+	local db = Wanted.db
+	if type(db.reminders) ~= "table" then
+		db.reminders = {}
+	end
+	local me = Store:GetOrigin()
+	local state = db.reminders[me]
+	if type(state) ~= "table" then
+		state = {}
+		db.reminders[me] = state
+	end
+	if type(state.announced) ~= "table" then
+		state.announced = {}
+	end
+	if type(state.askedAt) ~= "number" then
+		state.askedAt = nil
+	end
+	return state
+end
+
+---Whether a box or banner may come up now: never in a fight, in an instance, over a dialog, the What's New window or the
+---tour, or while an update is required (bounties are paused then).
+---@return boolean
+function Bounties:CanInterrupt()
+	local W, WhatsNew, Tour = Wanted.Widgets, Wanted.WhatsNew, Wanted.Tour
+	return not (Wanted:InCombat() or InCombatLockdown() or Wanted:InInstance() or Wanted:GetRequiredUpdate()
+		or (W and W:IsDialogShown()) or (WhatsNew and WhatsNew:IsShown()) or (Tour and Tour:IsShown()))
+end
+
+---What a claim says was killed, as the reminders name it: "<Guild>" on a guild bounty, else the target's name.
+---@param claim table
+---@param bounty table
+---@return string
+function Bounties:GetClaimTarget(claim, bounty)
+	if type(bounty.data.guild) == "string" then
+		return "<"..(Store:CleanName(bounty.data.guild) or "?")..">"
+	end
+	return Store:CleanName(bounty.data.targetName) or Store:CleanName(claim.data.victimName) or "?"
+end
+
+---The claim a bounty of ours goes to when it's still waiting on us: the winning claim (GetWinningClaim, so a fake or
+---beaten claim is never it), not paid, whichever of deciding or paying is left.
+---@param bounty table
+---@return table? claim
+---@return number? level 1 or 2 (to decide), 3 (confirmed, to pay)
+function private.WaitingClaim(bounty)
+	local claim = Bounties:GetWinningClaim(bounty)
+	if not claim or Store:IsTest(claim) or Wanted.Payments:GetForClaim(claim.id) then
+		return nil
+	end
+	local level = Bounties:GetClaimLevel(claim)
+	return level >= 1 and claim or nil, level
+end
+
+---What waits on this character as a poster, oldest first: a claim to confirm or dispute (pay = false) or a confirmed
+---claim not paid yet (pay = true), one for each bounty at most (the claim that wins it).
+---@return table[] items { claim, bounty, hunter, target, owed, pay, t (the claim's), decidedAt (the confirm's, when pay) }
+function Bounties:GetWaiting()
+	local me = Store:GetOrigin()
+	local items = {}
+	for bounty in Store:Iterator("bounty") do
+		if bounty.origin == me and not Store:IsTest(bounty) then
+			local claim, level = private.WaitingClaim(bounty)
+			if claim then
+				local decision = level == 3 and Bounties:GetDecision(claim) or nil
+				tinsert(items, {
+					claim = claim,
+					bounty = bounty,
+					hunter = Store:CleanName(claim.origin) or "?",
+					target = Bounties:GetClaimTarget(claim, bounty),
+					owed = Bounties:GetOwed(claim),
+					pay = level == 3,
+					t = claim.t,
+					decidedAt = decision and decision.t or claim.t,
+				})
+			end
+		end
+	end
+	sort(items, function(a, b)
+		if a.t ~= b.t then
+			return a.t < b.t
+		end
+		return a.claim.id < b.claim.id
+	end)
+	return items
+end
+
+---A claim on one of our bounties arrived (live, in a sync at login, or from the app's catch-up).
+function private.OnClaimNews(claim, isOwn)
+	local bountyId = claim.data.bounty
+	local bounty = not isOwn and type(bountyId) == "string" and Store:Get(bountyId)
+	if bounty and bounty.kind == "bounty" and bounty.origin == Store:GetOrigin() and not Store:IsTest(claim) then
+		private.QueueAnnounce(bounty)
+	end
+end
+
+---Our own decision on a claim: another claim may win the bounty now, and it is news.
+function private.OnDecisionNews(confirm, isOwn)
+	local claim = isOwn and type(confirm.data.claim) == "string" and Store:Get(confirm.data.claim)
+	local bounty = claim and claim.kind == "claim" and Store:Get(claim.data.bounty)
+	if bounty and bounty.kind == "bounty" then
+		private.QueueAnnounce(bounty)
+	end
+end
+
+---Has a bounty's winning claim announced once the records arriving with this one are in.
+function private.QueueAnnounce(bounty)
+	private.announceQueue = private.announceQueue or {}
+	private.announceQueue[bounty.id] = true
+	private.FlushLater()
+end
+
+---Runs the announcements soon: after the queued work (a claim's witnesses and its poster's decision may be in the same
+---batch), or after seconds.
+function private.FlushLater(seconds)
+	if private.flushPending then
+		return
+	end
+	private.flushPending = true
+	local function run()
+		private.flushPending = false
+		private.Flush()
+	end
+	if seconds then
+		C_Timer.After(seconds, run)
+	else
+		Wanted:QueueWork(run)
+	end
+end
+
+---Announces the oldest claim waiting on us that hasn't been (one at a time, each banner shown in full), once nothing
+---is in the way. A bounty whose winning claim is already announced, decided, paid or not ours is dropped.
+function private.Flush()
+	local queue = private.announceQueue
+	if not queue or not next(queue) then
+		return
+	end
+	local announced = Bounties:GetReminderState().announced
+	local oldest, oldestBounty
+	for id in pairs(queue) do
+		local bounty = Store:Get(id)
+		local claim, level = nil, nil
+		if bounty and bounty.kind == "bounty" and bounty.origin == Store:GetOrigin() then
+			claim, level = private.WaitingClaim(bounty)
+		end
+		if not claim or level == 3 or announced[claim.id] then
+			queue[id] = nil
+		elseif not oldest or claim.t < oldest.t or (claim.t == oldest.t and claim.id < oldest.id) then
+			oldest, oldestBounty = claim, bounty
+		end
+	end
+	if not oldest then
+		return
+	end
+	-- The login box tells of it when it is about to show (Payments:IsLoginBoxPending)
+	if not Bounties:CanInterrupt() or Wanted.Payments:IsLoginBoxPending() then
+		private.FlushLater(RETRY_SECONDS)
+		return
+	end
+	announced[oldest.id] = true
+	queue[oldestBounty.id] = nil
+	private.AnnounceWaiting(oldest, oldestBounty)
+	if next(queue) then
+		private.FlushLater(BANNER_SECONDS)
+	end
+end
+
+---Says a claim on one of our bounties is waiting: the banner with the important sound (it's money owed, so it shows
+---with enemy alerts off; the sound still follows mute) and a chat line.
+function private.AnnounceWaiting(claim, bounty)
+	local hunter = Store:CleanName(claim.origin) or "?"
+	local target = Bounties:GetClaimTarget(claim, bounty)
+	Wanted:Print("%s claims your %s bounty on %s. Open Wanted, Your bounties, to confirm or dispute.", hunter, Bounties:FormatMoney(Bounties:GetOwed(claim)), target)
+	local killed = type(bounty.data.guild) == "string" and ("a member of "..target) or target
+	Wanted.Alerts:Warn("YOUR BOUNTY WAS CLAIMED", format("%s killed %s. Confirm or dispute it in Your bounties.", hunter, killed), Wanted.Theme.C.gold)
+	Wanted.Alerts:Sound("important")
+	Wanted:Log("Bounties: announced claim %s on bounty %s", claim.id, bounty.id)
+end
+
+---Forgets the announced claims that are settled: decided, paid, gone, or not on one of our bounties any more.
+function Bounties:PruneReminders()
+	local announced = Bounties:GetReminderState().announced
+	local me = Store:GetOrigin()
+	for id in pairs(announced) do
+		local claim = type(id) == "string" and Store:Get(id)
+		local bounty = claim and claim.kind == "claim" and Store:Get(claim.data.bounty)
+		local level = bounty and bounty.origin == me and Bounties:GetClaimLevel(claim)
+		if not level or level == 0 or level == 3 or Wanted.Payments:GetForClaim(id) then
+			announced[id] = nil
+		end
+	end
 end
 
 

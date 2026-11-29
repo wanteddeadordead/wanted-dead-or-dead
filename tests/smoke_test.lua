@@ -21191,6 +21191,23 @@ print("wanted smoke: report answers checks pass")
 	for _, item in ipairs(Waiting()) do if item.claim == wrong then inBox = true end end
 	check(not inBox, "and is not listed in the boxes")
 	ClearWaiting()
+	-- A forged claim on someone else that wins the bounty doesn't hide an honest claim behind it
+	clock = clock + 700
+	count = #warns
+	local hb = ns.Bounties:Post("Player-8-HIDE", "Hidden Target", 50000)
+	clock = clock + 100
+	ns.Store:Merge(Sealed({ kind = "death", id = "Witness Forged:1", origin = "Witness Forged", seq = 1, prev = "0", t = clock - 90, data = { victim = "Player-8-ELSE", deathId = "rem-forged" } }), "Witness Forged")
+	local forged = Relay("Forger Early", 1, "claim", { bounty = hb.id, kill = "Forger Early:k1", victim = "Player-8-ELSE", victimName = "Someone Else", deathId = "rem-forged", killT = clock - 90 }, clock)
+	ns.Store:Merge(Sealed({ kind = "death", id = "Witness Honest:1", origin = "Witness Honest", seq = 1, prev = "0", t = clock - 50, data = { victim = "Player-8-HIDE", deathId = "rem-honest" } }), "Witness Honest")
+	local honest = Relay("Honest Hunter", 1, "claim", { bounty = hb.id, kill = "Honest Hunter:k1", victim = "Player-8-HIDE", victimName = "Hidden Target", deathId = "rem-honest", killT = clock - 50 }, clock)
+	Drain()
+	check(ns.Bounties:GetWinningClaim(hb) == forged, "the forged claim wins the bounty")
+	local seen
+	for _, item in ipairs(Waiting()) do if item.claim == honest then seen = item end end
+	check(seen and not seen.unverified, "the honest claim behind it is listed")
+	check(#warns == count + 1 and warns[#warns]:find("Honest Hunter killed Hidden Target", 1, true), "and gets the banner: "..tostring(warns[#warns]))
+	ClearWaiting()
+	count = #warns
 	-- An unwitnessed claim on the target is listed, labelled unverified, and still no banner
 	local ub, uc = Claimed("Lone Hunter", "Lone Target", 50000, { unwitnessed = true })
 	Drain()
@@ -21381,6 +21398,23 @@ print("wanted smoke: report answers checks pass")
 	Drain()
 	check(lastDialog and lastDialog.text:find("Only Hunter claims your 4g bounty on Only Target (today).", 1, true) and not lastDialog.text:find(" more", 1, true), "a single claim: "..tostring(lastDialog and lastDialog.text))
 	lastDialog = nil
+	-- Listing an unverified claim at login doesn't use up the bounty's banner
+	ClearWaiting()
+	ns.db.reminders = nil
+	HoursLater(7)
+	local ub, ulone = Claimed("Unseen Hunter", "Unseen Target", 40000, { unwitnessed = true })
+	Login(true, false)
+	Drain()
+	check(lastDialog and lastDialog.text:find("Unseen Hunter claims your 4g bounty on Unseen Target (today, unverified).", 1, true), "the unverified claim is listed: "..tostring(lastDialog and lastDialog.text))
+	check(not ns.Bounties:GetReminderState().announced[ub.id], "and the bounty keeps its banner")
+	lastDialog = nil
+	count = #warns
+	clock = clock + 700
+	ns.Store:Merge(Sealed({ kind = "death", id = "Witness Late:1", origin = "Witness Late", seq = 1, prev = "0", t = clock - 50, data = { victim = ulone.data.victim, deathId = "rem-late" } }), "Witness Late")
+	Relay("Seen Hunter", 1, "claim", { bounty = ub.id, kill = "Seen Hunter:k1", victim = ulone.data.victim, victimName = "Unseen Target", deathId = "rem-late", killT = clock - 50 }, clock)
+	Drain()
+	check(#warns == count + 1 and warns[#warns]:find("Seen Hunter killed Unseen Target", 1, true), "a witnessed claim on it later gets the banner: "..tostring(warns[#warns]))
+	ClearWaiting()
 	-- A decided claim is forgotten
 	ns.Bounties:Decide(only, false)
 	ns.Bounties:PruneReminders()

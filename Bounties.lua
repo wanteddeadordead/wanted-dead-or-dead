@@ -1087,13 +1087,45 @@ function Bounties:GetClaimTarget(claim, bounty)
 	return Store:CleanName(bounty.data.targetName) or Store:CleanName(claim.data.victimName) or "?"
 end
 
----The claim a bounty of ours goes to when it's still waiting on us: the winning claim (GetWinningClaim, so a fake or
----beaten claim is never it), not paid, whichever of deciding or paying is left.
+---The claim of a bounty that gets it among those a filter accepts, by GetWinningClaim's ordering: the poster's paid
+---claim, else the confirmed one, else the witnessed one with the earliest kill, else the lone one with the earliest kill
+---(each in its window, and only a claim that is its hunter's word). The reminders use it so a claim that wins the bounty
+---but isn't about its target can't hide an honest one behind it.
 ---@param bounty table
+---@param accept fun(claim: table): boolean
+---@return table? claim
+function private.PickClaim(bounty, accept)
+	local paid, confirmed, witnessed, lone
+	for claim in Store:Iterator("claim") do
+		if claim.data.bounty == bounty.id and Store:Authority(claim) == "ok" and accept(claim) then
+			local level = Bounties:GetClaimLevel(claim)
+			if Wanted.Payments:GetForClaim(claim.id, true) then
+				paid = private.EarlierKill(paid, claim)
+			elseif level == 3 then
+				confirmed = private.EarlierKill(confirmed, claim)
+			elseif level > 0 and Bounties:IsInWindow(claim, bounty) then
+				if level == 2 then
+					witnessed = private.EarlierKill(witnessed, claim)
+				else
+					lone = private.EarlierKill(lone, claim)
+				end
+			end
+		end
+	end
+	return paid or confirmed or witnessed or lone
+end
+
+---The claim a bounty of ours goes to when it's still waiting on us, for the reminders: the best claim about the bounty's
+---target (PickClaim; a claim the poster confirmed or paid counts whatever it says), not paid, whichever of deciding or
+---paying is left.
+---@param bounty table
+---@param strict boolean? a banner's check of the target (TargetMatches)
 ---@return table? claim
 ---@return number? level 1 or 2 (to decide), 3 (confirmed, to pay)
-function private.WaitingClaim(bounty)
-	local claim = Bounties:GetWinningClaim(bounty)
+function private.WaitingClaim(bounty, strict)
+	local claim = private.PickClaim(bounty, function(c)
+		return Bounties:GetClaimLevel(c) == 3 or private.TargetMatches(c, bounty, strict)
+	end)
 	if not claim or Store:IsTest(claim) or Wanted.Payments:GetForClaim(claim.id) then
 		return nil
 	end
@@ -1144,15 +1176,14 @@ end
 
 ---What waits on this character as a poster, oldest first: a claim to confirm or dispute (pay = false) or a confirmed
 ---claim not paid yet (pay = true), one for each bounty at most (the claim that wins it).
----@return table[] items { claim, bounty, hunter, target, owed, pay, unverified, t (the claim's), decidedAt (the confirm's, when pay) }
+---@return table[] items { claim, bounty, hunter, target, owed, pay, unverified, bannerable, t (the claim's), decidedAt (the confirm's, when pay) }
 function Bounties:GetWaiting()
 	local me = Store:GetOrigin()
 	local items = {}
 	for bounty in Store:Iterator("bounty") do
 		if bounty.origin == me and not Store:IsTest(bounty) then
 			local claim, level = private.WaitingClaim(bounty)
-			-- A claim to decide is shown only when it is about the target (the winning claim alone isn't trusted)
-			if claim and (level == 3 or private.TargetMatches(claim, bounty)) then
+			if claim then
 				local decision = level == 3 and Bounties:GetDecision(claim) or nil
 				tinsert(items, {
 					claim = claim,
@@ -1162,6 +1193,7 @@ function Bounties:GetWaiting()
 					owed = Bounties:GetOwed(claim),
 					pay = level == 3,
 					unverified = level == 1, -- nobody else recorded the death
+					bannerable = level == 2 and private.TargetMatches(claim, bounty, true), -- what a banner would be for
 					t = claim.t,
 					decidedAt = decision and decision.t or claim.t,
 				})
@@ -1240,9 +1272,9 @@ function private.Flush()
 		local bounty = Store:Get(id)
 		local claim, level = nil, nil
 		if bounty and bounty.kind == "bounty" and bounty.origin == Store:GetOrigin() and not announced[id] then
-			claim, level = private.WaitingClaim(bounty)
+			claim, level = private.WaitingClaim(bounty, true)
 		end
-		if not claim or level ~= 2 and level ~= 1 or not private.TargetMatches(claim, bounty, true) then
+		if not claim or level ~= 2 and level ~= 1 then
 			queue[id] = nil
 		elseif level == 1 then
 			-- Nobody else recorded the death (yet): never a banner, but its witness may be a moment behind it

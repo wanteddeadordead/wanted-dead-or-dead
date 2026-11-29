@@ -8,6 +8,8 @@
 - The hunter's claim tooltip says the poster is reminded at login and at mailboxes, and shows when the poster was last active, if you hold a record of theirs.
 - The Confirm box, its message and the Pay message name the amount owed at the kill, not the bounty's current amount with later raises. The Overdue hint no longer says "Confirmed" for a claim that wasn't: it says it is still unpaid 2 days after the claim.
 - Wanted now counts each character's honorable kills by where you earned them: in the world, or in battlegrounds and arenas. It counts from the day you install this version; kills from before, or made without Wanted running, are in neither. /wanted hksplit shows your numbers. The Wanted app sends them to wanteddeadordead.com for its World HKs ladder (needs a Wanted app that reads them).
+- A bounty claim counts only when it names the bounty's target (on a guild bounty, a member of that guild), is the hunter's first claim on that bounty, and its kill came while the bounty was open. A claim that doesn't count can't win the bounty, block a withdrawal, add to a hunter's record or be confirmed, and a hunter's own one shows Not counted. A death record that names a different killer no longer witnesses a claim. A claim you already confirmed or paid stands as it is.
+- If a claim names someone other than your bounty's target, the Confirm box says who it says died and has no Confirm button.
 
 ## [1.32.1] - 2026-11-28
 

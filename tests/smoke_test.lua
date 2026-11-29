@@ -12392,6 +12392,111 @@ end)()
 	Live("death", "Guild Witness Two", { victim = "Player-9-GMEMBER", victimGuild = "Gold Guild", zone = "Durotar" }, t0 + 101)
 	check(B:GetClaimLevel(claim) == 2, "one who did, does")
 end)()
+-- 1.33.0: a claim counts for a bounty only when it names the bounty's target (or a member of its guild), is its hunter's
+-- first claim on it, and its kill fell while it was open; a witness naming another killer doesn't back it. Whatever the
+-- poster confirmed or paid stands. Each attack below won the bounty before.
+;(function()
+	local S, B, P, M = ns.Store, ns.Bounties, ns.Payments, ns.Model
+	local function Live(kind, origin, data, t)
+		local seq = S:GetChainSeq(origin) + 1
+		local before = S:Get(origin..":"..(seq - 1))
+		local r = Sealed({ kind = kind, id = origin..":"..seq, origin = origin, seq = seq, prev = before and before.hash or "0", t = t or clock, data = data })
+		S:Merge(r, origin)
+		return S:Get(r.id)
+	end
+	local function Death(witness, victim, t, data)
+		data = data or {}
+		data.victim, data.zone, data.deathId = victim, "Durotar", witness..victim..t
+		return Live("death", witness, data, t)
+	end
+	local t0 = clock - 3 * 86400
+	local me = S:GetOrigin()
+	-- (a) An earlier witnessed death of someone else, claimed on this bounty: it named another victim, so it doesn't count
+	local b1 = Live("bounty", "Cr Poster", { target = "Player-9-CR1", targetName = "Cr One", amount = 5000 }, t0)
+	local honest = Live("claim", "Honest Hunter", { bounty = b1.id, kill = "Honest Hunter:0", victim = "Player-9-CR1", victimName = "Cr One", zone = "Durotar", killT = t0 + 500 }, t0 + 501)
+	Death("Cr Witness", "Player-9-CR1", t0 + 501)
+	Death("Cr Bystander", "Player-9-OTHER", t0 + 100)
+	local forged = Live("claim", "Mallory Claims", { bounty = b1.id, kill = "Mallory Claims:0", victim = "Player-9-OTHER", victimName = "Someone Else", zone = "Durotar", killT = t0 + 100 }, t0 + 600)
+	check(not B:ClaimCounts(forged, b1) and B:ClaimCounts(honest, b1), "a claim naming someone other than the bounty's target doesn't count")
+	check(B:GetWinningClaim(b1) == honest and M:GetBountyInfo(b1).claim == honest, "so the honest witnessed claim keeps the bounty")
+	-- (b) So the poster is never asked to confirm it, nor Pay filled in for it; and a hand-built one names who really died
+	check(B:GetPendingClaim(b1) == honest and not P:IsUnpaid(forged), "the forged claim isn't pending or owed")
+	local info = M:GetBountyInfo(b1)
+	info.claim, info.hunter = forged, forged.origin
+	ns.Rows:DoAction("confirm", info)
+	check(lastDialog and not lastDialog.onConfirm and lastDialog.text:find("Someone Else", 1, true) and lastDialog.text:find("not Cr One", 1, true),
+		"the confirm box names who died and can't confirm a claim on someone else: "..tostring(lastDialog and lastDialog.text))
+	lastDialog = nil
+	local said
+	local realPrint = ns.Print
+	ns.Print = function(_, text, ...) said = format(text, ...) end
+	local ownBounty = S:NewRecord("bounty", { target = "Player-9-CR0", targetName = "Cr Zero", amount = 5000 })
+	local onOwn = Live("claim", "Mallory Claims", { bounty = ownBounty.id, kill = "Mallory Claims:0", victim = "Player-9-OTHER", zone = "Durotar", killT = ownBounty.t }, ownBounty.t)
+	ns:RunCommand("confirm", onOwn.id)
+	ns.Print = realPrint
+	check(said and said:find("can't be confirmed", 1, true) and B:GetClaimLevel(onOwn) < 3, "nor can /wanted confirm: "..tostring(said))
+	-- (a) again with the right victim: a witness who saw another player land the killing blow doesn't back the claim
+	local b2 = Live("bounty", "Cr Poster", { target = "Player-9-CR2", targetName = "Cr Two", amount = 5000 }, t0)
+	local honest2 = Live("claim", "Honest Hunter", { bounty = b2.id, kill = "Honest Hunter:0", victim = "Player-9-CR2", zone = "Durotar", killT = t0 + 500 }, t0 + 501)
+	Death("Cr Witness", "Player-9-CR2", t0 + 501)
+	Death("Cr Victim", "Player-9-CR2", t0 + 100, { killer = "Player-9-REALKILLER" })
+	local maliceKill = Live("kill", "Mallory Claims", { killer = "Player-9-MALLORY", victim = "Player-9-CR2", zone = "Durotar" }, t0 + 100)
+	local stolen = Live("claim", "Mallory Claims", { bounty = b2.id, kill = maliceKill.id, victim = "Player-9-CR2", zone = "Durotar", killT = t0 + 100 }, t0 + 600)
+	check(#B:GetWitnesses(stolen) == 0 and B:GetClaimLevel(stolen) == 1, "a death naming someone else as the killer witnesses nothing for this hunter")
+	check(B:GetWinningClaim(b2) == honest2, "and the honest witnessed claim still wins")
+	-- One naming this hunter as the killer still does
+	local fair = Live("claim", "Fair Hunter", { bounty = b2.id, kill = Live("kill", "Fair Hunter", { killer = "Player-9-FAIR", victim = "Player-9-CR2", zone = "Durotar" }, t0 + 300).id,
+		victim = "Player-9-CR2", zone = "Durotar", killT = t0 + 300 }, t0 + 301)
+	Death("Cr Party", "Player-9-CR2", t0 + 301, { killer = "Player-9-FAIR" })
+	check(#B:GetWitnesses(fair) == 1, "a death naming the hunter as the killer backs their claim")
+	-- The duplicate: a hunter's second claim on one bounty, with an ever-earlier kill, doesn't count
+	local b3 = Live("bounty", "Cr Poster", { target = "Player-9-CR3", targetName = "Cr Three", amount = 5000 }, t0)
+	local honest3 = Live("claim", "Honest Hunter", { bounty = b3.id, kill = "Honest Hunter:0", victim = "Player-9-CR3", zone = "Durotar", killT = t0 + 500 }, t0 + 501)
+	Death("Cr Witness", "Player-9-CR3", t0 + 501)
+	local first = Live("claim", "Mallory Claims", { bounty = b3.id, kill = "Mallory Claims:0", victim = "Player-9-CR3", zone = "Durotar", killT = t0 + 900 }, t0 + 901)
+	Death("Cr Witness Two", "Player-9-CR3", t0 + 200)
+	local again = Live("claim", "Mallory Claims", { bounty = b3.id, kill = "Mallory Claims:0", victim = "Player-9-CR3", zone = "Durotar", killT = t0 + 200 }, t0 + 950)
+	check(B:ClaimCounts(first, b3) and not B:ClaimCounts(again, b3), "only a hunter's first claim on a bounty counts")
+	check(B:GetWinningClaim(b3) == honest3, "so a second claim with an earlier kill doesn't take the bounty")
+	-- (c) No witness at all: a lone claim on another victim doesn't beat a lone claim on the target, however early
+	local b4 = Live("bounty", "Cr Poster", { target = "Player-9-CR4", targetName = "Cr Four", amount = 5000 }, t0)
+	local lone = Live("claim", "Lone Hunter", { bounty = b4.id, kill = "Lone Hunter:0", victim = "Player-9-CR4", zone = "Durotar", killT = t0 + 500 }, t0 + 501)
+	Live("claim", "Mallory Claims", { bounty = b4.id, kill = "Mallory Claims:0", victim = "Player-9-ELSE", zone = "Durotar", killT = t0 + 50 }, t0 + 600)
+	check(B:GetWinningClaim(b4) == lone, "a lone claim on someone else doesn't beat the lone claim on the target")
+	-- Nor does a claim that names nobody block the poster's withdrawal of a bounty nobody really claimed
+	local b5 = S:NewRecord("bounty", { target = "Player-9-CR5", targetName = "Cr Five", amount = 5000 })
+	Live("claim", "Mallory Claims", { bounty = b5.id, kill = "Mallory Claims:0", victim = "Player-9-ELSE", zone = "Durotar", killT = b5.t }, b5.t)
+	check(B:Withdraw(b5), "a claim that doesn't count doesn't stop the poster withdrawing")
+	-- A guild bounty: the claim must name a member of that guild
+	local b6 = Live("bounty", "Cr Poster", { guild = "Cr Guild", targetName = "<Cr Guild>", amount = 5000 }, t0)
+	local outsider = Live("claim", "Mallory Claims", { bounty = b6.id, kill = "Mallory Claims:0", victim = "Player-9-ELSE", victimGuild = "Other Guild", zone = "Durotar", killT = t0 + 50 }, t0 + 60)
+	local member = Live("claim", "Guild Hunter", { bounty = b6.id, kill = "Guild Hunter:0", victim = "Player-9-CRG", victimGuild = "Cr Guild", zone = "Durotar", killT = t0 + 70 }, t0 + 80)
+	check(not B:ClaimCounts(outsider, b6) and B:ClaimCounts(member, b6) and B:GetWinningClaim(b6) == member, "a guild bounty's claim must name one of its members")
+	-- The poster's word stands: a claim they confirmed wins even when it fails the checks (an older client let it through),
+	-- so nobody is told they owe twice
+	local b7 = Live("bounty", "Cr Poster", { target = "Player-9-CR7", targetName = "Cr Seven", amount = 5000 }, t0)
+	local old = Live("claim", "Old Hunter", { bounty = b7.id, kill = "Old Hunter:0", victim = "Player-9-ELSE", zone = "Durotar", killT = t0 + 50 }, t0 + 60)
+	Live("claim", "Honest Hunter", { bounty = b7.id, kill = "Honest Hunter:0", victim = "Player-9-CR7", zone = "Durotar", killT = t0 + 500 }, t0 + 501)
+	Death("Cr Witness", "Player-9-CR7", t0 + 501)
+	Live("confirm", "Cr Poster", { claim = old.id }, t0 + 700)
+	check(B:ClaimCounts(old, b7) and B:GetWinningClaim(b7) == old and P:IsUnpaid(old), "a claim the poster confirmed stands and is the one owed")
+	local b8 = Live("bounty", "Cr Poster", { target = "Player-9-CR8", targetName = "Cr Eight", amount = 5000 }, t0)
+	local paidOld = Live("claim", "Old Hunter", { bounty = b8.id, kill = "Old Hunter:0", victim = "Player-9-ELSE", zone = "Durotar", killT = t0 + 50 }, t0 + 60)
+	Live("payment", "Cr Poster", { claim = paidOld.id, bounty = b8.id, to = "Old Hunter", amount = 5000, side = "payer" }, t0 + 700)
+	check(B:GetWinningClaim(b8) == paidOld and M:GetBountyInfo(b8).state == "paid", "and so does one they paid")
+	-- A hunter's own claim that doesn't count says so, and earns no rank
+	local b9 = Live("bounty", "Cr Poster", { target = "Player-9-CR9", targetName = "Cr Nine", amount = 5000 }, t0)
+	local mine = S:NewRecord("claim", { bounty = b9.id, kill = me..":0", victim = "Player-9-ELSE", zone = "Durotar", killT = t0 + 50 })
+	local label
+	for _, item in ipairs(M:GetMyClaims()) do
+		if item.claim == mine then label = item.label end
+	end
+	check(label == "Not counted", "our own claim that doesn't count shows Not counted: "..tostring(label))
+	-- Mallory's claims that count: her first on Cr Two and her first on Cr Three; the other five add nothing
+	local tally = ns.Reputation:GetTally("Mallory Claims").claims
+	check(tally == 2, "claims that don't count add nothing to a hunter's record: "..tostring(tally))
+	S:FreshStart()
+end)()
 -- A payment counts only between the claim's poster and hunter, with at least what's owed: not any mail with the right
 -- subject (nothing, or cash on delivery), not one for someone else's claim, not a stranger's record
 ;(function()
@@ -21337,7 +21442,8 @@ print("wanted smoke: report answers checks pass")
 	-- A claim whose victim is not the bounty's target, even witnessed: nothing
 	local _, wrong = Claimed("Wrong Victim", "Wrong Target", 50000, { victim = "Player-8-NOTTHEM" })
 	Drain()
-	check(ns.Bounties:GetWinningClaim(ns.Store:Get(wrong.data.bounty)) == wrong and ns.Bounties:GetClaimLevel(wrong) == 2, "the claim wins the bounty and is witnessed")
+	-- (1.33.0: a claim on someone other than the target doesn't count, so it doesn't win the bounty either)
+	check(ns.Bounties:GetWinningClaim(ns.Store:Get(wrong.data.bounty)) ~= wrong and ns.Bounties:GetClaimLevel(wrong) == 2, "the claim is witnessed but doesn't win the bounty")
 	check(#warns == count, "a claim on someone else gets no banner")
 	local inBox = false
 	for _, item in ipairs(Waiting()) do if item.claim == wrong then inBox = true end end
@@ -21353,7 +21459,8 @@ print("wanted smoke: report answers checks pass")
 	ns.Store:Merge(Sealed({ kind = "death", id = "Witness Honest:1", origin = "Witness Honest", seq = 1, prev = "0", t = clock - 50, data = { victim = "Player-8-HIDE", deathId = "rem-honest" } }), "Witness Honest")
 	local honest = Relay("Honest Hunter", 1, "claim", { bounty = hb.id, kill = "Honest Hunter:k1", victim = "Player-8-HIDE", victimName = "Hidden Target", deathId = "rem-honest", killT = clock - 50 }, clock)
 	Drain()
-	check(ns.Bounties:GetWinningClaim(hb) == forged, "the forged claim wins the bounty")
+	-- (1.33.0: the forged claim on someone else doesn't count, so the honest one wins the bounty)
+	check(ns.Bounties:GetWinningClaim(hb) == honest and forged, "the honest claim wins the bounty, not the forged one")
 	local seen
 	for _, item in ipairs(Waiting()) do if item.claim == honest then seen = item end end
 	check(seen and not seen.unverified, "the honest claim behind it is listed")
@@ -21697,7 +21804,8 @@ print("wanted smoke: report answers checks pass")
 	local copper
 	MoneyInputFrame_SetCopper = function(_, c) copper = c end
 	check(ns.Payments:Prefill(rc) and copper == 100000, "the mail fills in the amount at the kill: "..tostring(copper))
-	-- The Review box names an honest claim while a forged one wins the bounty: the button opens Your bounties
+	-- The Review box names an honest claim beside a forged one on someone else (1.33.0: the forged one doesn't count, so the
+	-- honest one wins the row): the button opens its Confirm box
 	ClearWaiting()
 	clock = clock + 700
 	local rb2 = ns.Bounties:Post("Player-8-REVT", "Review Target", 50000)
@@ -21715,7 +21823,8 @@ print("wanted smoke: report answers checks pass")
 	ns.UI.Show = function(self, key) shown[#shown + 1] = key return realShow(self, key) end
 	ConfirmDialog()
 	ns.UI.Show = realShow
-	check(lastDialog == nil and shown[#shown] == "mine", "Review opens Your bounties when another claim wins the row")
+	check(lastDialog and lastDialog.title == "Confirm the kill" and lastDialog.text:find("Rev Honest killed", 1, true), "Review opens the honest claim's Confirm box: "..tostring(lastDialog and lastDialog.text))
+	lastDialog = nil
 	Fire("MAIL_CLOSED")
 	ClearWaiting()
 	-- A box left up after the payment went another way fills in nothing

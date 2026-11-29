@@ -425,6 +425,9 @@ function Model:GetMyClaims()
 				local winner = Bounties:GetWinningClaim(bounty)
 				if payment then
 					item.label, item.color, item.order, item.finished = "Paid", C.green, 3, true
+				elseif not Bounties:ClaimCounts(claim, bounty) then
+					-- Never one this client files: a claim not on the bounty's target, a second one, or a kill outside it
+					item.label, item.color, item.order, item.finished = "Not counted", C.faint, 2, true
 				elseif level > 0 and winner and winner.id ~= claim.id then
 					item.label, item.color, item.order, item.finished = "Beaten", C.faint, 2, true
 				elseif level == 0 then

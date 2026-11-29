@@ -335,6 +335,18 @@ function Rows:DoAction(action, info, after)
 		Done(format("Passed on the bounty on %s. Tick Show passed to see it again.", info.targetName), C.muted)
 	elseif action == "confirm" then
 		local killed = Killed(info, name)
+		-- A claim on someone other than the bounty's target is never confirmed by accident: the box says who died, and
+		-- offers no Confirm (1.33.0: such a claim doesn't count, Bounties:ClaimCounts, so it shouldn't get here)
+		local victim = info.claim.data.victim
+		if (info.targetGuid and victim ~= info.targetGuid) or (info.guild and info.claim.data.victimGuild and info.claim.data.victimGuild ~= info.guild) then
+			W:Dialog({
+				title = "Not this bounty's kill",
+				text = format("%s's claim says they killed %s, not %s, so it doesn't claim this bounty. Dispute it if you think it's false.",
+					info.hunter, Theme:Plain(Store:CleanName(info.claim.data.victimName) or victim or "?"), info.guild and ("a member of <"..Theme:Plain(info.guild)..">") or Theme:Plain(info.targetName or "?")),
+				confirmLabel = "Close",
+			})
+			return
+		end
 		local warnings = Bounties:GetClaimWarnings(info.claim)
 		local caution = #warnings > 0 and ("\n\n"..Theme:Colorize("Before you pay: "..table.concat(warnings, " "), C.amber)) or ""
 		W:Dialog({

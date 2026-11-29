@@ -117,6 +117,8 @@ function Reputation:GetTally(origin, since)
 	for claim in Store:Iterator("claim") do
 		if claim.t < since then
 			-- outside the period
+		elseif not Bounties:ClaimCounts(claim) then
+			-- Forged or broken (not on the bounty's target, a second claim, a kill outside it): it counts for nobody
 		else
 		local bounty = Store:Get(claim.data.bounty)
 		local level = Bounties:GetClaimLevel(claim)

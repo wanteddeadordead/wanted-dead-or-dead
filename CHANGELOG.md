@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- A bounty claim counts only when it names the bounty's target (on a guild bounty, a member of that guild), is the hunter's first claim on that bounty, and its kill came while the bounty was open. A claim that doesn't count can't win the bounty, block a withdrawal, add to a hunter's record or be confirmed, and a hunter's own one shows Not counted. A death record that names a different killer no longer witnesses a claim. A claim you already confirmed or paid stands as it is.
+- If a claim names someone other than your bounty's target, the Confirm box says who it says died and has no Confirm button.
+
 ## [1.32.1] - 2026-11-28
 
 - The Nearby window has a size button beside its tabs (click it for the slider), and Shift + mouse wheel over the window changes its size in 5% steps; Settings, Nearby window shows the same size. The wheel does nothing in a fight; a size set with the button then applies when it ends.

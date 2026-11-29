@@ -118,7 +118,8 @@ function Reputation:GetTally(origin, since)
 		if claim.t < since then
 			-- outside the period
 		elseif not Bounties:ClaimCounts(claim) then
-			-- Forged or broken (not on the bounty's target, a second claim, a kill outside it): it counts for nobody
+			-- Forged or broken (not on the bounty's target, a kill outside it): it counts for nobody, a dispute of it neither,
+			-- since anyone can write a claim in a hunter's name where no key of theirs is known
 		else
 		local bounty = Store:Get(claim.data.bounty)
 		local level = Bounties:GetClaimLevel(claim)

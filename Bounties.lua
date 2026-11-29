@@ -32,7 +32,7 @@ function Bounties:OnEnable()
 	-- Whether a bounty is open depends on bounty records only: its raises (expiry), claims confirmed by the
 	-- poster, payments, withdrawals and hunts. Deaths and kills in a busy fight don't change it.
 	for _, kind in ipairs({ "bounty", "raise", "claim", "confirm", "payment", "withdraw", "hunt" }) do
-		Store:OnRecord(kind, function() private.openCache, private.firstClaims = nil, nil end)
+		Store:OnRecord(kind, function() private.openCache = nil end)
 	end
 	Store:OnRecord("kill", private.OnKill)
 	Store:OnRecord("death", private.IndexDeath)
@@ -217,7 +217,6 @@ end
 ---Forgets which bounties are open, so the next look works it out again (a record held turned out forged).
 function Bounties:ForgetOpen()
 	private.openCache = nil
-	private.firstClaims = nil
 end
 
 ---A record's signature checked out (Verify): it counts now (Store:Authority), so which bounties are open is worked out
@@ -225,7 +224,6 @@ end
 ---@param record table
 function Bounties:OnVerified(record)
 	private.openCache = nil
-	private.firstClaims = nil
 	if record.kind == "bounty" or record.kind == "raise" then
 		private.OnBountyNews(record, false)
 	elseif record.kind == "claim" then
@@ -778,7 +776,7 @@ function private.ClaimLate(bounty)
 end
 
 ---Other clients that recorded the same death as a claim's kill (same victim, same place, within the window, on a
----guild bounty in that guild, and naming no killer or the claim's: ClaimKiller). Only
+---guild bounty in that guild, and naming no killer or the claim's hunter: NamesClaimant). Only
 ---a death record that is its origin's own word counts (Store:IsTrusted): one relayed by another player could be
 ---forged by them to make a claim look witnessed.
 ---@param claim table
@@ -795,7 +793,7 @@ function Bounties:GetWitnesses(claim)
 		local data = death.data
 		if death.origin ~= claim.origin and data.victim == claim.data.victim and data.zone == claim.data.zone
 			and type(claim.data.killT) == "number" and abs(death.t - claim.data.killT) <= WITNESS_WINDOW and Store:IsTrusted(death)
-			and (not guild or data.victimGuild == guild) and (data.killer == nil or data.killer == private.ClaimKiller(claim)) then
+			and (not guild or data.victimGuild == guild) and private.NamesClaimant(data, claim) then
 			if not seen[death.origin] then
 				seen[death.origin] = true
 				tinsert(witnesses, death.origin)
@@ -830,14 +828,13 @@ function private.DeathsOf(victim)
 	local kept = {}
 	for _, id in ipairs(ids) do
 		local death = records[id]
-		if death and death.kind == "death" then
+		-- A record since pruned, or replaced under its id by one about someone else (indexed under them), is let go
+		if death and death.kind == "death" and death.data.victim == victim then
 			kept[#kept + 1] = id
 			-- As Store:Iterator: an altered record is held but never read (a death is no authority record)
 			if not death.tampered then
 				out[#out + 1] = death
 			end
-		else
-			index.has[id] = nil
 		end
 	end
 	if #kept < #ids then
@@ -846,14 +843,16 @@ function private.DeathsOf(victim)
 	return out
 end
 
----Adds a death record to the victim index, once (a record arriving before the index is built is read when it is).
+---Adds a death record to the victim index, once per id and victim (a record arriving before the index is built is read
+---when it is). A record replacing one held under its id (its maker's own copy over a relayed one) is added under its own
+---victim.
 function private.IndexDeath(death)
 	local index = private.deathIndex
 	local victim = death.data and death.data.victim
-	if not index or index.records ~= Wanted.db.records or index.has[death.id] or type(victim) ~= "string" then
+	if not index or index.records ~= Wanted.db.records or index.has[death.id] == victim or type(victim) ~= "string" then
 		return
 	end
-	index.has[death.id] = true
+	index.has[death.id] = victim
 	local ids = index.byVictim[victim]
 	if not ids then
 		ids = {}
@@ -862,11 +861,22 @@ function private.IndexDeath(death)
 	ids[#ids + 1] = death.id
 end
 
----Who landed the claim's kill, by its hunter's own kill record (the killer's GUID), or nil when that isn't held. A death
----record naming another killer doesn't witness the claim (1.33.0): it says someone else got the kill.
-function private.ClaimKiller(claim)
-	local kill = type(claim.data.kill) == "string" and Store:Get(claim.data.kill)
-	return kill and kill.kind == "kill" and kill.origin == claim.origin and type(kill.data.killer) == "string" and kill.data.killer or nil
+---Whether a death record's killer, when it names one, is the claim's hunter (1.33.0): by the name its recorder gave the
+---killer, or failing one, by the name the game knows that GUID by. One naming someone else says another player got that
+---kill, so it backs nothing for this claim; one naming a killer this client can't tie to the hunter doesn't either. A
+---death naming no killer still witnesses, as before.
+---@param data table the death record's data
+---@param claim table
+---@return boolean
+function private.NamesClaimant(data, claim)
+	if data.killer == nil and data.killerName == nil then
+		return true
+	end
+	if data.killerName == claim.origin then
+		return true
+	end
+	-- Its recorder gave no name, or one written another way (a realm): the game's name for that GUID decides
+	return type(data.killer) == "string" and type(claim.origin) == "string" and private.GameNames(data.killer, claim.origin)
 end
 
 ---Whether a death record is the victim's own, naming the claim's killer: its origin is the victim's character (a
@@ -1001,7 +1011,7 @@ end
 
 ---The claim that gets the bounty. Once the poster has paid (by their own record) or confirmed one, that one: their decision stands, and
 ---nobody else is owed for the same bounty. Otherwise the earliest kill among witnessed claims that count (ClaimCounts:
----on its target, the hunter's first, its kill while the bounty was open), and failing those (shown as unverified, owed
+---on its target, its kill while the bounty was open), and failing those (shown as unverified, owed
 ---nothing yet) among the rest that count. Every
 ---hunter can chase a bounty; whoever got the kill first wins it (ties go to the lower id, so every client agrees). A
 ---claim that isn't its hunter's word (Store:Authority) wins nothing.
@@ -1079,9 +1089,10 @@ function Bounties:GetDecision(claim)
 end
 
 ---Whether a claim counts for its bounty (1.33.0): it names the bounty's target (on a guild bounty, a member of that guild,
----by the claim's word: its witnesses must say so too, GetWitnesses), it's its hunter's first claim on the bounty, and its
----kill fell while the bounty was open. Every claim an honest client files passes; one that doesn't is forged or broken,
----and wins nothing, blocks nothing and earns no rank. What the poster confirmed or paid stands whatever it says: their
+---by the claim's word: its witnesses must say so too, GetWitnesses), and its kill fell while the bounty was open. Every
+---claim an honest client files passes; one that doesn't is forged or broken, and wins nothing, blocks nothing and earns
+---no rank. Nothing here compares a hunter's claims with each other: a claim relayed in someone's name can't be told from
+---theirs on a client that has no key for them, so no claim may make another one stop counting. What the poster confirmed or paid stands whatever it says: their
 ---word decides who is owed, so a client that let such a claim through before (1.32.1 and older) and this one agree once
 ---the poster has acted, and nobody is told they owe twice.
 ---@param claim table
@@ -1097,7 +1108,7 @@ function Bounties:ClaimCounts(claim, bounty)
 	end
 	local d = bounty.data
 	local named = (type(d.target) == "string" and claim.data.victim == d.target) or (type(d.guild) == "string" and claim.data.victimGuild == d.guild)
-	return named and private.FirstClaim(claim, bounty) and Bounties:IsInWindow(claim, bounty)
+	return named and Bounties:IsInWindow(claim, bounty)
 end
 
 ---Whether the poster's own word settles a claim: their latest decision on it confirms it (GetDecision), or their own
@@ -1108,33 +1119,6 @@ function private.PosterStands(claim, bounty)
 		return not decision.data.disputed
 	end
 	return Wanted.Payments:GetForClaim(claim.id, true) ~= nil
-end
-
----Whether a claim is its hunter's first on its bounty (the lowest seq of theirs held that is their word): a hunter gets one
----claim per bounty, so one that sends claim after claim, each with an earlier kill, can't keep taking the win.
-function private.FirstClaim(claim, bounty)
-	local first = private.FirstClaims()[claim.origin.."\0"..bounty.id]
-	return first == nil or claim.seq <= first
-end
-
----Each hunter's first claim on each bounty (its seq), by "origin\0bounty id": worked out once and kept until a bounty
----record arrives or a signature is checked (OnEnable, OnVerified, ForgetOpen), so many claims on one bounty cost one walk.
-function private.FirstClaims()
-	local index = private.firstClaims
-	if index and index.records == Wanted.db.records then
-		return index.first
-	end
-	local first = {}
-	for other in Store:Iterator("claim") do
-		if type(other.origin) == "string" and type(other.data.bounty) == "string" and Store:Authority(other) == "ok" then
-			local key = other.origin.."\0"..other.data.bounty
-			if not first[key] or other.seq < first[key] then
-				first[key] = other.seq
-			end
-		end
-	end
-	private.firstClaims = { records = Wanted.db.records, first = first }
-	return first
 end
 
 ---The claim's level: 1 own client, 2 witnessed (a trusted witness, the victim's own record included), 3 confirmed
@@ -1637,7 +1621,7 @@ Wanted:RegisterCommand("claims", "Lists claims on your bounties and claims you m
 			local level = Bounties:GetClaimLevel(claim)
 			local counts = Bounties:ClaimCounts(claim, bounty)
 			local levelText = not counts and "doesn't count" or level == 0 and "disputed" or level == 1 and "bounty hunter's word only" or level == 2 and (#Bounties:GetWitnesses(claim).." witness(es)") or "confirmed"
-			local decide = bounty.origin == me and level < 3 and level > 0 and (counts and " - /wanted confirm or dispute " or " - /wanted dispute ")..claim.id or ""
+			local decide = bounty.origin == me and counts and level < 3 and level > 0 and (" - /wanted confirm or dispute "..claim.id) or ""
 			Wanted:Print("%s: %s killed %s for %s (%s)%s", claim.id, claim.origin, Store:CleanName(claim.data.victimName) or "?", Bounties:FormatMoney(Bounties:GetOwed(claim)), levelText, decide)
 			shown = shown + 1
 		end
@@ -1655,8 +1639,9 @@ local function Decide(args, disputed)
 		Wanted:Print("That is not a claim on one of your bounties.")
 		return
 	end
-	if not disputed and not Bounties:ClaimCounts(claim, bounty) then
-		Wanted:Print("Claim %s doesn't count for your bounty (not on its target, a second claim, or a kill outside it), so it can't be confirmed. You can dispute it.", claim.id)
+	-- Neither way: confirming would make it owed, and a dispute marks its hunter, whose name anyone can write a claim in
+	if not Bounties:ClaimCounts(claim, bounty) then
+		Wanted:Print("Claim %s doesn't count for your bounty (not on its target, or a kill outside it): there's nothing to confirm or dispute.", claim.id)
 		return
 	end
 	Bounties:Decide(claim, disputed)

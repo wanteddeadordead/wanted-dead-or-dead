@@ -4501,7 +4501,7 @@ end)()
 	local victimsClaim = ns.Store:InsertTest("claim", "Trust Hunter", { bounty = "b-trust2", kill = hunterKill.id, victim = victim, victimName = "Trust Victim", zone = "Barrens", killT = t0 + 600 }, t0 + 600)
 	local function Own(seq, prev, t)
 		return Sealed({ kind = "death", id = "Trust Victim:"..seq, origin = "Trust Victim", seq = seq, prev = prev, t = t,
-			data = { victim = victim, zone = "Barrens", killer = "Player-1-TRUSTH" } })
+			data = { victim = victim, zone = "Barrens", killer = "Player-1-TRUSTH", killerName = "Trust Hunter" } })
 	end
 	local link = Sealed({ kind = "link", id = "Trust Victim:1", origin = "Trust Victim", seq = 1, prev = "0", t = t0 + 500, data = { code = "VICT2345", guid = victim } })
 	ns.Store:Merge(link, "Trust Victim")
@@ -12434,30 +12434,35 @@ end)()
 	local onOwn = Live("claim", "Mallory Claims", { bounty = ownBounty.id, kill = "Mallory Claims:0", victim = "Player-9-OTHER", zone = "Durotar", killT = ownBounty.t }, ownBounty.t)
 	ns:RunCommand("confirm", onOwn.id)
 	ns.Print = realPrint
-	check(said and said:find("can't be confirmed", 1, true) and B:GetClaimLevel(onOwn) < 3, "nor can /wanted confirm: "..tostring(said))
-	-- (a) again with the right victim: a witness who saw another player land the killing blow doesn't back the claim
+	check(said and said:find("nothing to confirm", 1, true) and B:GetClaimLevel(onOwn) < 3, "nor can /wanted confirm: "..tostring(said))
+	-- (a) again with the right victim: the honest hunter's witness names them as the killer, and backs nobody else's claim,
+	-- even one whose own kill record names the honest hunter's GUID with a kill time inside the witness window
 	local b2 = Live("bounty", "Cr Poster", { target = "Player-9-CR2", targetName = "Cr Two", amount = 5000 }, t0)
 	local honest2 = Live("claim", "Honest Hunter", { bounty = b2.id, kill = "Honest Hunter:0", victim = "Player-9-CR2", zone = "Durotar", killT = t0 + 500 }, t0 + 501)
-	Death("Cr Witness", "Player-9-CR2", t0 + 501)
-	Death("Cr Victim", "Player-9-CR2", t0 + 100, { killer = "Player-9-REALKILLER" })
-	local maliceKill = Live("kill", "Mallory Claims", { killer = "Player-9-MALLORY", victim = "Player-9-CR2", zone = "Durotar" }, t0 + 100)
-	local stolen = Live("claim", "Mallory Claims", { bounty = b2.id, kill = maliceKill.id, victim = "Player-9-CR2", zone = "Durotar", killT = t0 + 100 }, t0 + 600)
-	check(#B:GetWitnesses(stolen) == 0 and B:GetClaimLevel(stolen) == 1, "a death naming someone else as the killer witnesses nothing for this hunter")
+	Death("Cr Witness", "Player-9-CR2", t0 + 501, { killer = "Player-9-HONEST", killerName = "Honest Hunter" })
+	check(B:GetClaimLevel(honest2) == 2, "a witness naming the hunter backs their claim, with no kill record of theirs held")
+	local maliceKill = Live("kill", "Mallory Claims", { killer = "Player-9-HONEST", victim = "Player-9-CR2", zone = "Durotar" }, t0 + 472)
+	local stolen = Live("claim", "Mallory Claims", { bounty = b2.id, kill = maliceKill.id, victim = "Player-9-CR2", zone = "Durotar", killT = t0 + 472 }, t0 + 600)
+	check(#B:GetWitnesses(stolen) == 0 and B:GetClaimLevel(stolen) == 1, "a death naming another player as the killer witnesses nothing for this claim")
 	check(B:GetWinningClaim(b2) == honest2, "and the honest witnessed claim still wins")
-	-- One naming this hunter as the killer still does
-	local fair = Live("claim", "Fair Hunter", { bounty = b2.id, kill = Live("kill", "Fair Hunter", { killer = "Player-9-FAIR", victim = "Player-9-CR2", zone = "Durotar" }, t0 + 300).id,
-		victim = "Player-9-CR2", zone = "Durotar", killT = t0 + 300 }, t0 + 301)
-	Death("Cr Party", "Player-9-CR2", t0 + 301, { killer = "Player-9-FAIR" })
+	-- One whose recorder named this hunter does; one naming a GUID with no name this client can tie to them doesn't
+	local fair = Live("claim", "Fair Hunter", { bounty = b2.id, kill = "Fair Hunter:0", victim = "Player-9-CR2", zone = "Durotar", killT = t0 + 300 }, t0 + 301)
+	Death("Cr Party", "Player-9-CR2", t0 + 301, { killer = "Player-9-FAIR", killerName = "Fair Hunter" })
 	check(#B:GetWitnesses(fair) == 1, "a death naming the hunter as the killer backs their claim")
-	-- The duplicate: a hunter's second claim on one bounty, with an ever-earlier kill, doesn't count
+	Death("Cr Nameless", "Player-9-CR2", t0 + 302, { killer = "Player-9-UNKNOWN" })
+	check(#B:GetWitnesses(fair) == 1, "a death naming a killer nobody can tie to the hunter doesn't")
+	-- A claim relayed in the honest hunter's name (before theirs, so with a lower seq, on someone else) doesn't stop
+	-- theirs counting: no claim makes another stop counting
 	local b3 = Live("bounty", "Cr Poster", { target = "Player-9-CR3", targetName = "Cr Three", amount = 5000 }, t0)
+	local planted = Live("claim", "Honest Hunter", { bounty = b3.id, kill = "Honest Hunter:0", victim = "Player-9-ELSE", zone = "Durotar", killT = t0 + 10 }, t0 + 20)
 	local honest3 = Live("claim", "Honest Hunter", { bounty = b3.id, kill = "Honest Hunter:0", victim = "Player-9-CR3", zone = "Durotar", killT = t0 + 500 }, t0 + 501)
-	Death("Cr Witness", "Player-9-CR3", t0 + 501)
-	local first = Live("claim", "Mallory Claims", { bounty = b3.id, kill = "Mallory Claims:0", victim = "Player-9-CR3", zone = "Durotar", killT = t0 + 900 }, t0 + 901)
-	Death("Cr Witness Two", "Player-9-CR3", t0 + 200)
-	local again = Live("claim", "Mallory Claims", { bounty = b3.id, kill = "Mallory Claims:0", victim = "Player-9-CR3", zone = "Durotar", killT = t0 + 200 }, t0 + 950)
-	check(B:ClaimCounts(first, b3) and not B:ClaimCounts(again, b3), "only a hunter's first claim on a bounty counts")
-	check(B:GetWinningClaim(b3) == honest3, "so a second claim with an earlier kill doesn't take the bounty")
+	Death("Cr Witness", "Player-9-CR3", t0 + 501, { killer = "Player-9-HONEST", killerName = "Honest Hunter" })
+	check(planted.seq < honest3.seq and not B:ClaimCounts(planted, b3) and B:ClaimCounts(honest3, b3), "a claim planted in a hunter's name doesn't stop theirs counting")
+	-- More claims by one hunter, each with an earlier kill, win nothing without a witness of their own
+	Live("claim", "Mallory Claims", { bounty = b3.id, kill = "Mallory Claims:0", victim = "Player-9-CR3", zone = "Durotar", killT = t0 + 900 }, t0 + 901)
+	Live("claim", "Mallory Claims", { bounty = b3.id, kill = "Mallory Claims:0", victim = "Player-9-CR3", zone = "Durotar", killT = t0 + 200 }, t0 + 950)
+	Live("claim", "Mallory Claims", { bounty = b3.id, kill = "Mallory Claims:0", victim = "Player-9-CR3", zone = "Durotar", killT = t0 + 495 }, t0 + 960)
+	check(B:GetWinningClaim(b3) == honest3, "so claim after claim with earlier kills doesn't take the bounty")
 	-- (c) No witness at all: a lone claim on another victim doesn't beat a lone claim on the target, however early
 	local b4 = Live("bounty", "Cr Poster", { target = "Player-9-CR4", targetName = "Cr Four", amount = 5000 }, t0)
 	local lone = Live("claim", "Lone Hunter", { bounty = b4.id, kill = "Lone Hunter:0", victim = "Player-9-CR4", zone = "Durotar", killT = t0 + 500 }, t0 + 501)
@@ -12492,9 +12497,9 @@ end)()
 		if item.claim == mine then label = item.label end
 	end
 	check(label == "Not counted", "our own claim that doesn't count shows Not counted: "..tostring(label))
-	-- Mallory's claims that count: her first on Cr Two and her first on Cr Three; the other five add nothing
+	-- Mallory's claims that count: the one on Cr Two and the three on Cr Three; the ones on someone else add nothing
 	local tally = ns.Reputation:GetTally("Mallory Claims").claims
-	check(tally == 2, "claims that don't count add nothing to a hunter's record: "..tostring(tally))
+	check(tally == 4, "claims that don't count add nothing to a hunter's record: "..tostring(tally))
 	-- Many relayed claims on one bounty: only the ones that count have their witnesses looked up
 	local b10 = Live("bounty", "Cr Poster", { target = "Player-9-CR10", targetName = "Cr Ten", amount = 5000 }, t0)
 	for i = 1, 200 do
@@ -12510,6 +12515,15 @@ end)()
 	check(#B:GetWitnesses(real) == 0, "no witness yet")
 	Death("Late Witness", "Player-9-CR10", t0 + 401)
 	check(#B:GetWitnesses(real) == 1, "a death arriving after the index was built is found")
+	-- A relayed record held under a witness's id, about someone else, gives way to the witness's own: it's found then
+	local decoy = Sealed({ kind = "death", id = "Swap Witness:1", origin = "Swap Witness", seq = 1, prev = "0", t = t0 + 401,
+		data = { victim = "Player-9-ELSEWHERE", zone = "Durotar", deathId = "swap" } })
+	S:MergeRelayed(decoy)
+	check(#B:GetWitnesses(real) == 1, "a decoy about someone else witnesses nothing")
+	local own = Sealed({ kind = "death", id = "Swap Witness:1", origin = "Swap Witness", seq = 1, prev = "0", t = t0 + 401,
+		data = { victim = "Player-9-CR10", zone = "Durotar", deathId = "swap" } })
+	S:Merge(own, "Swap Witness")
+	check(S:Get("Swap Witness:1").data.victim == "Player-9-CR10" and #B:GetWitnesses(real) == 2, "the witness's own record replacing it is indexed under its victim")
 	S:FreshStart()
 	check(#B:GetWitnesses(real) == 0, "and a fresh start forgets them")
 	S:FreshStart()

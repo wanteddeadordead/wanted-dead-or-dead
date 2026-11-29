@@ -2,8 +2,8 @@
 
 ## [Unreleased]
 
-- When a hunter claims one of your bounties, a banner with a sound says so (Your bounty was claimed), with a chat line naming the hunter, the amount and the target. It comes once per claim, and only for the claim that wins the bounty. It waits out a fight, an instance and any open dialog.
-- At your first login of a session, about 20 seconds in, one box lists what waits on you as a poster: claims to confirm or dispute and payments you owe, oldest first (three, then how many more). Open Your bounties or Later; it comes at most once every six hours per character.
+- When a hunter claims one of your bounties, a banner with a sound says so (Your bounty was claimed), with a chat line naming the hunter, the amount and the target. It comes once per bounty, at most three in ten minutes, and only for a claim on the bounty's target that another player's record of the death backs up. It waits out a fight, an instance and any open dialog.
+- At your first login of a session, about 20 seconds in, one box lists what waits on you as a poster: claims to confirm or dispute (marked unverified when nobody else saw the kill) and payments you owe, oldest first (three, then how many more). Open Your bounties or Later; it comes at most once every six hours per character.
 - At a mailbox you get one box a visit when you owe a hunter: Fill in the mail fills in the recipient, subject and amount, and you press Send. After it sends, the next payment you owe is offered. When only a claim waits, the box offers to review it and goes on to the payment once you confirm. Not now ends the mailbox boxes until your next login. There is no setting for these reminders: they stop when you confirm and pay, or dispute.
 - The hunter's claim tooltip says the poster is reminded at login and at mailboxes, and shows when the poster was last active, if you hold a record of theirs.
 - The Confirm box, its message and the Pay message name the amount owed at the kill, not the bounty's current amount with later raises. The Overdue hint no longer says "Confirmed" for a claim that wasn't: it says it is still unpaid 2 days after the claim.

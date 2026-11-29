@@ -367,7 +367,7 @@ function private.Line(item)
 	if item.pay then
 		return format("You confirmed %s's kill %s and owe them %s. Pay at any mailbox: Wanted fills in the mail.", item.hunter, private.Ago(item.decidedAt), money)
 	end
-	return format("%s claims your %s bounty on %s (%s). Confirm or dispute it.", item.hunter, money, item.target, private.Ago(item.t))
+	return format("%s claims your %s bounty on %s (%s%s). Confirm or dispute it.", item.hunter, money, item.target, private.Ago(item.t), item.unverified and ", unverified" or "")
 end
 
 function private.OnWorld(_, _, isInitialLogin)
@@ -409,7 +409,7 @@ function private.TryLoginBox()
 	local lines = {}
 	for i, item in ipairs(items) do
 		if not item.pay then
-			state.announced[item.bounty.id] = item.claim.id
+			Bounties:MarkAnnounced(item.bounty, item.claim)
 		end
 		if i <= LOGIN_LINES then
 			tinsert(lines, private.Line(item))
@@ -515,7 +515,7 @@ end
 function private.AskToReview(item)
 	Wanted.Widgets:Dialog({
 		title = "Wanted: a claim waits for you",
-		text = format("%s claims your %s bounty on %s. Review it now?", item.hunter, Bounties:FormatMoney(item.owed), item.target),
+		text = format("%s claims your %s bounty on %s%s. Review it now?", item.hunter, Bounties:FormatMoney(item.owed), item.target, item.unverified and " (unverified)" or ""),
 		confirmLabel = "Review",
 		cancelLabel = "Not now",
 		onConfirm = function()

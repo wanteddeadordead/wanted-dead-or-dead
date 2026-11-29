@@ -21128,7 +21128,13 @@ print("wanted smoke: report answers checks pass")
 		clock = clock + 100
 		seqs[hunter] = (seqs[hunter] or 0) + 1
 		local killT = opts.killT or (clock - 50)
-		local claim = Relay(hunter, seqs[hunter], "claim", { bounty = bounty.id, kill = hunter..":k"..seqs[hunter], victim = "Player-8-R"..guids, victimName = opts.victimName or targetName, victimGuild = opts.guild, deathId = "rem-"..guids, killT = killT }, opts.t or clock)
+		local victim = opts.victim or "Player-8-R"..guids
+		-- Witnessed unless the test says not: another client's own record of the death, heard live
+		if not opts.unwitnessed then
+			local witness = "Witness "..guids
+			ns.Store:Merge(Sealed({ kind = "death", id = witness..":1", origin = witness, seq = 1, prev = "0", t = killT, data = { victim = victim, deathId = "rem-"..guids, victimGuild = opts.guild } }), witness)
+		end
+		local claim = Relay(hunter, seqs[hunter], "claim", { bounty = bounty.id, kill = hunter..":k"..seqs[hunter], victim = victim, victimName = opts.victimName or targetName, victimGuild = opts.guild, deathId = "rem-"..guids, killT = killT }, opts.t or clock)
 		return bounty, claim
 	end
 	local function Waiting() return ns.Bounties:GetWaiting() end
@@ -21145,67 +21151,79 @@ print("wanted smoke: report answers checks pass")
 	ClearWaiting()
 	ns.db.reminders = nil
 
-	-- 1. The banner: once per claim, the claim that wins the bounty
+	-- 1. The banner: one a bounty, for a witnessed claim on its target that wins it
 	local count = #warns
 	local bounty, claim = Claimed("Tresbone Pourriture", "Allagni Quakehammer", 100000)
 	Drain()
+	check(ns.Bounties:GetClaimLevel(claim) == 2, "the claim is witnessed")
 	check(#warns == count + 1 and warns[#warns] == "YOUR BOUNTY WAS CLAIMED / Tresbone Pourriture killed Allagni Quakehammer. Confirm or dispute it in Your bounties.", "the banner on a claim: "..tostring(warns[#warns]))
 	check(sounds[#sounds] == "important", "with the important sound")
 	check(Printed("Wanted:|r Tresbone Pourriture claims your 10g bounty on Allagni Quakehammer. Open Wanted, Your bounties, to confirm or dispute."), "and a chat line")
-	check(ns.Bounties:GetReminderState().announced[bounty.id] == claim.id, "the claim is remembered as announced for its bounty")
+	check(ns.Bounties:GetReminderState().announced[bounty.id].claim == claim.id, "the bounty is remembered as announced")
 	count = #warns
 	ns.Bounties:OnVerified(claim)
 	Drain()
 	check(#warns == count, "a claim is announced once, though it is verified later")
-	-- A reload: the saved state keeps it. Nothing arrives, nothing is said
-	Drain()
-	check(#warns == count, "no repeat")
-	-- A later kill is beaten by the earlier one: not announced, so fake claims can't stack
-	local _, beaten = Claimed("Late Hunter", "Allagni Quakehammer2", 50000)
-	local b2 = ns.Store:Get(beaten.data.bounty)
-	-- (a claim on the same bounty by a second hunter, killed later)
-	seqs["Late Hunter"] = seqs["Late Hunter"] + 1
-	Drain()
-	count = #warns
-	clock = clock + 10
-	local late = Relay("Faker Fakerson", 1, "claim", { bounty = bounty.id, kill = "Faker Fakerson:k1", victim = "Player-8-R1", victimName = "Allagni Quakehammer", deathId = "rem-fake", killT = clock - 5 }, clock)
-	Drain()
-	check(ns.Bounties:GetWinningClaim(bounty) == claim, "the earlier kill still wins")
-	check(#warns == count, "a claim that doesn't win is not announced")
-	-- One with an earlier kill wins the bounty: it is announced
-	local early = Relay("Early Eddie", 1, "claim", { bounty = bounty.id, kill = "Early Eddie:k1", victim = "Player-8-R1", victimName = "Allagni Quakehammer", deathId = "rem-early", killT = claim.data.killT - 10 }, clock)
+	-- A later claim that wins the bounty (an earlier kill, also witnessed) raises nothing: one banner a bounty, ever
+	ns.Store:Merge(Sealed({ kind = "death", id = "Witness Early:1", origin = "Witness Early", seq = 1, prev = "0", t = claim.data.killT - 10, data = { victim = claim.data.victim } }), "Witness Early")
+	local early = Relay("Early Eddie", 1, "claim", { bounty = bounty.id, kill = "Early Eddie:k1", victim = claim.data.victim, victimName = "Allagni Quakehammer", deathId = "rem-early", killT = claim.data.killT - 10 }, clock)
 	Drain()
 	check(ns.Bounties:GetWinningClaim(bounty) == early, "the earlier kill wins now")
-	check(#warns == count, "an unwitnessed claim that beats an unwitnessed one waiting is not announced again")
-	-- A hunter filing claim after claim, each with an earlier kill, can't set off a banner for each
-	for i = 1, 10 do
-		Relay("Flip Griefer", i, "claim", { bounty = bounty.id, kill = "Flip Griefer:k"..i, victim = "Player-8-NOT", victimName = "Whoever", deathId = "rem-flip"..i, killT = claim.data.killT - 10 - i }, clock + i)
+	check(#warns == count, "a later winner on the same bounty is not announced")
+	ns.Bounties:Decide(early, true)
+	Drain()
+	check(#warns == count, "nor after a dispute")
+
+	-- 40 forged claims, each with an earlier kill time, from one origin and unwitnessed: not one banner
+	local fb = ns.Bounties:Post("Player-8-FLIPT", "Flip Target", 50000)
+	clock = clock + 100
+	for i = 1, 40 do
+		Relay("Flip Griefer", i, "claim", { bounty = fb.id, kill = "Flip Griefer:k"..i, victim = "Player-8-FLIPT", victimName = "Flip Target", deathId = "rem-flip"..i, killT = clock - 10 - i }, clock + i)
 	end
 	Drain()
-	check(#warns == count and ns.Bounties:GetWinningClaim(bounty).origin == "Flip Griefer", "ten flipping claims: no banner")
-	local entries = 0
-	for _ in pairs(ns.Bounties:GetReminderState().announced) do entries = entries + 1 end
-	ns.Bounties:PruneReminders()
-	local after = 0
-	for _ in pairs(ns.Bounties:GetReminderState().announced) do after = after + 1 end
-	check(entries == after and ns.Bounties:GetReminderState().announced[bounty.id] == claim.id, "one entry for a bounty, however many claims")
-	-- The poster decides on the claim announced: the one winning now is told of
-	count = #warns
-	ns.Bounties:Decide(claim, true)
+	check(#warns == count and not ns.Bounties:GetReminderState().announced[fb.id], "forged unwitnessed claims: no banner")
+	-- A claim whose victim is not the bounty's target, even witnessed: nothing
+	local _, wrong = Claimed("Wrong Victim", "Wrong Target", 50000, { victim = "Player-8-NOTTHEM" })
 	Drain()
-	check(ns.Bounties:GetReminderState().announced[bounty.id] ~= claim.id, "a decided claim is forgotten")
-	check(#warns == count + 1 and warns[#warns]:find("Flip Griefer killed", 1, true), "the claim winning now is announced: "..tostring(warns[#warns]))
+	check(ns.Bounties:GetWinningClaim(ns.Store:Get(wrong.data.bounty)) == wrong and ns.Bounties:GetClaimLevel(wrong) == 2, "the claim wins the bounty and is witnessed")
+	check(#warns == count, "a claim on someone else gets no banner")
+	local inBox = false
+	for _, item in ipairs(Waiting()) do if item.claim == wrong then inBox = true end end
+	check(not inBox, "and is not listed in the boxes")
+	ClearWaiting()
+	-- An unwitnessed claim on the target is listed, labelled unverified, and still no banner
+	local ub, uc = Claimed("Lone Hunter", "Lone Target", 50000, { unwitnessed = true })
+	Drain()
+	check(#warns == count, "an unwitnessed claim gets no banner")
+	local listed
+	for _, item in ipairs(Waiting()) do if item.claim == uc then listed = item end end
+	check(listed and listed.unverified, "but is listed as unverified")
+	ClearWaiting()
 
-	-- A guild bounty names the guild
+	-- A guild bounty names the guild, and needs a death record of its own for the guild
+	clock = clock + 700
 	count = #warns
 	local gb, gclaim = Claimed("Guild Slayer", "<Games Gone>", 20000, { guild = "Games Gone", victimName = "Some Member" })
 	Drain()
 	check(warns[#warns] == "YOUR BOUNTY WAS CLAIMED / Guild Slayer killed a member of <Games Gone>. Confirm or dispute it in Your bounties.", "a guild bounty's banner: "..tostring(warns[#warns]))
 	check(Printed("Guild Slayer claims your 2g bounty on <Games Gone>."), "and its chat line")
 
+	-- At most three banners in ten minutes: the rest are dropped
+	clock = clock + 700
+	Drain()
+	count = #warns
+	for i = 1, 4 do Claimed("Cap Hunter "..i, "Cap Target "..i, 30000) end
+	Drain()
+	check(#warns == count + 3, "three banners in ten minutes, not four: "..(#warns - count))
+	clock = clock + 700
+	Claimed("Cap Hunter 5", "Cap Target 5", 30000)
+	Drain()
+	check(#warns == count + 4, "and again once the ten minutes are over")
+
 	-- Waits out a fight, an instance, another dialog and an update lock
 	local function Blocked(name, on, off)
 		ClearWaiting()
+		clock = clock + 700
 		count = #warns
 		local _, c = Claimed("Wait Hunter "..name, "Waiter "..name, 30000, { before = on })
 		Drain()
@@ -21220,6 +21238,25 @@ print("wanted smoke: report answers checks pass")
 	Blocked("dialog", function() dialogUp = true end, function() dialogUp = false end)
 	Blocked("update", function() ns.db.requiredVersion = { version = "9.9.9", t = clock } end, function() ns.db.requiredVersion = nil end)
 	ClearWaiting()
+	-- Pruning: a settled bounty's entry goes, and the table is cut to 200
+	ns.Bounties:Decide(claim, false)
+	ns.Bounties:PruneReminders()
+	check(not ns.Bounties:GetReminderState().announced[bounty.id], "a settled bounty is forgotten")
+	local announced = ns.Bounties:GetReminderState().announced
+	for i = 1, 250 do announced["Test Player:gone"..i] = { claim = "x", t = i } end
+	ns.Bounties:PruneReminders()
+	check(next(announced) == nil or not announced["Test Player:gone1"], "entries of bounties that don't exist are dropped")
+	local keep = {}
+	local n = 0
+	for i = 1, 250 do
+		local b = ns.Bounties:Post("Player-8-CAP"..i, "Cap "..i, 2000)
+		if b then announced[b.id] = { claim = "x", t = i } n = n + 1 end
+	end
+	ns.Bounties:PruneReminders()
+	n = 0
+	for _ in pairs(announced) do n = n + 1 end
+	check(n <= 200, "the table is cut to 200: "..n)
+	for id in pairs(announced) do announced[id] = nil end
 
 	-- 2. The login box
 	local function Login(isInitial, isReload) Fire("PLAYER_ENTERING_WORLD", isInitial, isReload) end
@@ -21293,7 +21330,7 @@ print("wanted smoke: report answers checks pass")
 	check(box.confirmLabel == "Open Your bounties" and box.cancelLabel == "Later", "its buttons")
 	check(not ns.Payments:IsLoginBoxPending(), "no longer waiting")
 	check(ns.Bounties:GetReminderState().askedAt == clock, "the time is kept")
-	check(ns.Bounties:GetReminderState().announced[fresh.data.bounty] == fresh.id, "the claims it told of are announced")
+	check(ns.Bounties:GetReminderState().announced[fresh.data.bounty].claim == fresh.id, "the claims it told of are announced")
 	ConfirmDialog()
 	-- Later closes it: it doesn't come back within six hours, at the next login
 	lastDialog = nil

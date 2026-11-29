@@ -374,11 +374,12 @@ kept a week, and a request that expired without an answer is dropped silently. N
 
 `WantedDB.reminders` (from 1.33.0) is `{ [character] = { askedAt, announced } }`, keyed by the character's record origin
 (`Store:GetOrigin()`): `askedAt` is the server time the login box (Your bounties need you) was last shown, so it comes
-at most once every six hours; `announced[bountyId] = claimId` is the claim on each of the character's bounties the banner
-and chat line already told of, so a /reload or a second signature check doesn't tell again. A claim is dropped from it
-once it is decided (confirmed or disputed), paid, gone, or no longer on one of the character's bounties
-(`Bounties:PruneReminders`, at the login box). Made when missing; a malformed entry is mended on the next read
-(`Bounties:GetReminderState`). No layout change: a new key.
+at most once every six hours; `announced[bountyId] = { claim, t }` is the one claim on each of the character's bounties
+that the banner and chat line told of (or the login box listed), at server time `t`. A bounty gets one banner, ever, so
+later claims on it raise nothing; at most 3 banners show per 10 minutes. An entry goes when its bounty is gone, not the
+character's, or settled (a claim confirmed or paid), and the table is cut to the newest 200 (`Bounties:PruneReminders`,
+at the login box). Made when missing; a malformed one is mended on the next read (`Bounties:GetReminderState`). No
+layout change: a new key.
 
 Challenges (from 1.5.0): the app's catch-up can carry `challenges = { t, day, dayEnds, weekEnds, hot, daily, weekly,
 allThreeBonus, me, ranks }`, worked out by wanteddeadordead.com: today's hot zones, the daily and weekly challenges, the

@@ -349,7 +349,7 @@ function private.BuildNearby(column)
 		end
 	end)
 	column:Row("Window size", nearbySize,
-		"After combat, if you're in one. Also on the Nearby window itself, beside its tabs, and Shift + mouse wheel over it changes it.")
+		"After combat, if you're in one. Also on the Nearby window itself, beside its tabs, and Shift + mouse wheel over it changes it (not in combat).")
 	private.autoHide = W:Segmented(content, {
 		{ key = "0", label = "Never" },
 		{ key = "120", label = "2m" },

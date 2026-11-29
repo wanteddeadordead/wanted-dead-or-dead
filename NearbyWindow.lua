@@ -420,7 +420,7 @@ function private.Create()
 	private.tabs:Select(private.Settings().tab or "nearby", true)
 
 	-- The window's size, right of the tabs (the title bar has no room): the size shown, a click opens its slider.
-	-- Shift + mouse wheel over the window changes it too. Not secure, so it works in combat (the size waits).
+	-- Shift + mouse wheel over the window changes it too. Not secure, so the button works in combat (the size waits); the wheel does nothing then.
 	local sizeButton = W:Button(frame, "", "ghost", 40, 24, function() end)
 	sizeButton:SetPoint("TOPRIGHT", -1, -28)
 	sizeButton.label:SetFontObject(Theme.Fonts.small)
@@ -428,7 +428,7 @@ function private.Create()
 	private.sizePopup = W:SizePopup(sizeButton, "Window size", Theme.SIZE_LOW, Theme.SIZE_HIGH, function(scale)
 		Nearby:SetScale(scale)
 	end)
-	W:Explain(sizeButton, "Window size", "Click for the slider. Shift + mouse wheel over the window changes it too, in 5% steps. In a fight the new size applies when it ends. Settings, Nearby window has it as Window size.", "ANCHOR_BOTTOM")
+	W:Explain(sizeButton, "Window size", "Click for the slider. Shift + mouse wheel over the window changes it too, in 5% steps (not in a fight). A size set in a fight applies when it ends. Settings, Nearby window has it as Window size.", "ANCHOR_BOTTOM")
 	private.NotifyScale()
 
 	-- Your PvP status, under the tabs: can enemies attack you right now?
@@ -487,9 +487,12 @@ function private.Create()
 	-- Scroll with the wheel (not in combat: the rows are secure and can't be re-pointed then)
 	frame:EnableMouseWheel(true)
 	frame:SetScript("OnMouseWheel", function(_, delta)
-		-- Shift + wheel sizes the window (in combat too: the size waits for the end of it); the plain wheel scrolls
+		-- Shift + wheel sizes the window, not in combat (Shift may be held or bound to something then); the plain wheel
+		-- scrolls
 		if IsShiftKeyDown() then
-			private.StepScale(delta)
+			if not InCombatLockdown() then
+				private.StepScale(delta)
+			end
 			return
 		end
 		if InCombatLockdown() then

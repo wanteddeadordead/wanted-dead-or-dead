@@ -110,9 +110,11 @@ local PAID_RANK = 5
 ---key of theirs is known), and of a hunter's claims on one bounty only the best (PAID_RANK, CLAIM_RANK; on a tie the
 ---claim the bounty goes to, then the lower id), so filing claim after claim adds nothing, and an extra claim written in
 ---their name can't lower what their own one earns, nor turn the poster's paid bounty back into a pending one.
+---Only one origin's: its own claims and claims on its bounties, picked out before anything costly is worked out.
 ---@param since number
+---@param origin string
 ---@return table[] claims
-function private.CountedClaims(since)
+function private.CountedClaims(since, origin)
 	local best, order, winners = {}, {}, {}
 	local function Wins(claim)
 		local id = claim.data.bounty
@@ -123,7 +125,8 @@ function private.CountedClaims(since)
 		return winners[id] == claim
 	end
 	for claim in Store:Iterator("claim") do
-		if claim.t >= since and type(claim.data.bounty) == "string" and Bounties:ClaimCounts(claim) then
+		local bounty = claim.t >= since and type(claim.data.bounty) == "string" and Store:Get(claim.data.bounty)
+		if bounty and (claim.origin == origin or bounty.origin == origin) and Bounties:ClaimCounts(claim, bounty) then
 			local key = claim.origin.."\0"..claim.data.bounty
 			local rank = Payments:GetForClaim(claim.id) and PAID_RANK or CLAIM_RANK[Bounties:GetClaimLevel(claim)] or 0
 			local held = best[key]
@@ -161,7 +164,7 @@ function Reputation:GetTally(origin, since)
 			tally.postedGold = tally.postedGold + Bounties:GetAmount(bounty)
 		end
 	end
-	for _, claim in ipairs(private.CountedClaims(since)) do
+	for _, claim in ipairs(private.CountedClaims(since, origin)) do
 		do
 		local bounty = Store:Get(claim.data.bounty)
 		local level = Bounties:GetClaimLevel(claim)

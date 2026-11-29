@@ -12645,6 +12645,14 @@ end)()
 	collectgarbage() collectgarbage()
 	local grown = collectgarbage("count") - kb
 	check(took < 0.5 and grown < 1000, format("300 deaths x 300 claims: GetWinningClaim took %.0f ms and %.0f KB stayed held", took * 1000, grown))
+	-- A record looks only at its own claims and claims on its own bounties, so a bystander's costs nothing
+	local looked, realLevel = 0, B.GetClaimLevel
+	B.GetClaimLevel = function(self, claim) looked = looked + 1 return realLevel(self, claim) end
+	t0 = os.clock()
+	ns.Reputation:GetTally("Perf Bystander")
+	local tallyTook = os.clock() - t0
+	B.GetClaimLevel = realLevel
+	check(looked == 0 and tallyTook < 0.5, format("a record with no claims of its own looks at none of 300: %d looked at, %.0f ms", looked, tallyTook * 1000))
 	S:FreshStart()
 end)()
 -- A payment counts only between the claim's poster and hunter, with at least what's owed: not any mail with the right

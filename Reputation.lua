@@ -100,6 +100,38 @@ function Reputation:AddTallySource(source)
 	tinsert(private.sources, source)
 end
 
+-- How a hunter's claims on one bounty rank when only one of them counts for their record: the poster's word first
+-- (confirmed, then disputed), then witnessed, then lone
+local CLAIM_RANK = { [3] = 4, [0] = 3, [2] = 2, [1] = 1 }
+
+---The claims that count for records since a time (1.33.0): only claims that count for their bounty (Bounties:ClaimCounts;
+---one that doesn't counts for nobody, nor does a dispute of it, since anyone can write a claim in a hunter's name where no
+---key of theirs is known), and of a hunter's claims on one bounty only the best (CLAIM_RANK), so filing claim after claim
+---adds nothing, and an extra claim written in their name can't lower what their own one earns.
+---@param since number
+---@return table[] claims
+function private.CountedClaims(since)
+	local best, order = {}, {}
+	for claim in Store:Iterator("claim") do
+		if claim.t >= since and type(claim.data.bounty) == "string" and Bounties:ClaimCounts(claim) then
+			local key = claim.origin.."\0"..claim.data.bounty
+			local rank = CLAIM_RANK[Bounties:GetClaimLevel(claim)] or 0
+			local held = best[key]
+			if not held then
+				tinsert(order, key)
+			end
+			if not held or rank > held.rank or (rank == held.rank and claim.id < held.claim.id) then
+				best[key] = { claim = claim, rank = rank }
+			end
+		end
+	end
+	local claims = {}
+	for _, key in ipairs(order) do
+		tinsert(claims, best[key].claim)
+	end
+	return claims
+end
+
 function Reputation:GetTally(origin, since)
 	since = since or 0
 	local tally = {
@@ -114,13 +146,8 @@ function Reputation:GetTally(origin, since)
 			tally.postedGold = tally.postedGold + Bounties:GetAmount(bounty)
 		end
 	end
-	for claim in Store:Iterator("claim") do
-		if claim.t < since then
-			-- outside the period
-		elseif not Bounties:ClaimCounts(claim) then
-			-- Forged or broken (not on the bounty's target, a kill outside it): it counts for nobody, a dispute of it neither,
-			-- since anyone can write a claim in a hunter's name where no key of theirs is known
-		else
+	for _, claim in ipairs(private.CountedClaims(since)) do
+		do
 		local bounty = Store:Get(claim.data.bounty)
 		local level = Bounties:GetClaimLevel(claim)
 		local payment = Payments:GetForClaim(claim.id)

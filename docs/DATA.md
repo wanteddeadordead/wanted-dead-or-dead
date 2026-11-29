@@ -387,11 +387,12 @@ kept a week, and a request that expired without an answer is dropped silently. N
 `WantedDB.reminders` (from 1.33.0) is `{ [character] = { askedAt, announced } }`, keyed by the character's record origin
 (`Store:GetOrigin()`): `askedAt` is the server time the login box (Your bounties need you) was last shown, so it comes
 at most once every six hours; `announced[bountyId] = { claim, t }` is the one claim on each of the character's bounties
-that the banner and chat line told of (or the login box listed), at server time `t`. A bounty gets one banner, ever, so
-later claims on it raise nothing; at most 3 banners show per 10 minutes. An entry goes when its bounty is gone, not the
-character's, or settled (a claim confirmed or paid), and the table is cut to the newest 200 (`Bounties:PruneReminders`,
-at the login box). Which claim a bounty's reminders name is the one its row shows (`Bounties:GetWinningClaim`). Made when
-missing; a malformed one is mended on the next read (`Bounties:GetReminderState`). A new top-level table: no migration.
+that the banner and chat line told of (or the login box listed), at server time `t`. A bounty gets one banner, and one
+more each time the poster disputes the claim its banner was for, so later claims on it otherwise raise nothing; at most
+3 banners show per 10 minutes. An entry goes when its bounty is gone, not the character's, or settled (a claim confirmed
+or paid), and the table is cut to the newest 200 (`Bounties:PruneReminders`, at the login box). Which claim a bounty's
+reminders name is the one its row shows (`Bounties:GetWinningClaim`). Made when missing; a malformed one is mended on
+the next read (`Bounties:GetReminderState`). A new top-level table: no migration.
 
 Challenges (from 1.5.0): the app's catch-up can carry `challenges = { t, day, dayEnds, weekEnds, hot, daily, weekly,
 allThreeBonus, me, ranks }`, worked out by wanteddeadordead.com: today's hot zones, the daily and weekly challenges, the

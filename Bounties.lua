@@ -1487,7 +1487,7 @@ function private.Flush()
 	for id, queuedAt in pairs(queue) do
 		local bounty = Store:Get(id)
 		local claim, level = nil, nil
-		if bounty and bounty.kind == "bounty" and bounty.origin == Store:GetOrigin() and not announced[id] then
+		if bounty and bounty.kind == "bounty" and bounty.origin == Store:GetOrigin() and private.BannerFree(announced[id]) then
 			claim, level = private.WaitingClaim(bounty, true)
 		end
 		if not claim or level ~= 2 and level ~= 1 then
@@ -1510,7 +1510,8 @@ function private.Flush()
 			private.FlushLater(max(wait, RETRY_SECONDS))
 			return
 		end
-		-- One banner for a bounty, ever: the claims that follow are in the login box
+		-- One banner for a bounty, and one more each time the poster disputes the claim it was for: the claims that follow
+		-- are in the login box
 		Bounties:MarkAnnounced(oldestBounty, oldest)
 		queue[oldestBounty.id] = nil
 		private.TakeBannerSlot()
@@ -1519,6 +1520,20 @@ function private.Flush()
 	if waitAgain or next(queue) then
 		private.FlushLater(oldest and BANNER_SECONDS or WITNESS_RETRY_SECONDS)
 	end
+end
+
+---Whether a bounty may have a banner, given what it was announced for: nothing yet, or a claim the poster has since
+---disputed (one more banner for each claim they dispute: bounded by the poster's own decisions, so a hunter filing claim
+---after claim raises nothing).
+---@param entry table? the bounty's announced entry ({ claim, t })
+---@return boolean
+function private.BannerFree(entry)
+	if type(entry) ~= "table" then
+		return true
+	end
+	local claim = type(entry.claim) == "string" and Store:Get(entry.claim)
+	local decision = claim and claim.kind == "claim" and Bounties:GetDecision(claim)
+	return decision and decision.data.disputed and true or false
 end
 
 ---Remembers that a bounty has had its one banner (or was told of in the login box).

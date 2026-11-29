@@ -21583,7 +21583,25 @@ print("wanted smoke: report answers checks pass")
 	check(#warns == count, "a later winner on the same bounty is not announced")
 	ns.Bounties:Decide(early, true)
 	Drain()
-	check(#warns == count, "nor after a dispute")
+	check(#warns == count, "nor after a dispute of another claim than the one announced")
+	-- The poster disputes the claim its banner was for: the next claim to win the bounty gets one banner
+	ns.Bounties:Decide(claim, true)
+	Drain()
+	clock = clock + 700
+	ns.Store:Merge(Sealed({ kind = "death", id = "Witness Next:1", origin = "Witness Next", seq = 1, prev = "0", t = clock - 30, data = { victim = claim.data.victim } }), "Witness Next")
+	local nextClaim = Relay("Next Hunter", 1, "claim", { bounty = bounty.id, kill = "Next Hunter:k1", victim = claim.data.victim, victimName = "Allagni Quakehammer", deathId = "rem-next", killT = clock - 30 }, clock)
+	Drain()
+	check(#warns == count + 1 and warns[#warns]:find("Next Hunter killed Allagni Quakehammer", 1, true) and ns.Bounties:GetReminderState().announced[bounty.id].claim == nextClaim.id,
+		"after the poster disputes the announced claim, the next one gets a banner: "..tostring(warns[#warns]))
+	count = #warns
+	clock = clock + 700
+	ns.Store:Merge(Sealed({ kind = "death", id = "Witness After:1", origin = "Witness After", seq = 1, prev = "0", t = clock - 30, data = { victim = claim.data.victim } }), "Witness After")
+	local afterClaim = Relay("After Hunter", 1, "claim", { bounty = bounty.id, kill = "After Hunter:k1", victim = claim.data.victim, victimName = "Allagni Quakehammer", deathId = "rem-after", killT = clock - 30 }, clock)
+	Drain()
+	check(#warns == count, "but only one: a claim that doesn't replace a disputed one raises none")
+	ns.Bounties:Decide(nextClaim, true)
+	ns.Bounties:Decide(afterClaim, true)
+	Drain()
 
 	-- 40 forged claims, each with an earlier kill time, from one origin and unwitnessed: not one banner
 	local fb = ns.Bounties:Post("Player-8-FLIPT", "Flip Target", 50000)

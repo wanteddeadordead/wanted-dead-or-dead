@@ -29,6 +29,7 @@ local CLOSE_GRACE_SECONDS = 10
 local LOGIN_DELAY_SECONDS = 20 -- after the first load, so the loading screen, What's New and the app prompt come first
 local LOGIN_GAP_SECONDS = 6 * 60 * 60 -- the login box comes at most this often per character
 local LOGIN_LINES = 3 -- items the login box lists, then "and N more"
+local REQUEST_WAIT_SECONDS = 60 -- how long the login box waits for a bounty request from Discord to be asked
 local RETRY_SECONDS = 5 -- how soon a box held back is tried again
 local MAIL_DELAY_SECONDS = 0.5 -- after the mailbox opens, for the game's own windows to settle
 local MAIL_RETRY_SECONDS = 2
@@ -381,6 +382,7 @@ function private.OnWorld(_, _, isInitialLogin)
 		return
 	end
 	private.loginPending = true
+	private.loginStart = nil
 	C_Timer.After(LOGIN_DELAY_SECONDS, private.TryLoginBox)
 end
 
@@ -388,7 +390,10 @@ end
 ---bounty request from Discord and a required update. Nothing waiting, no box.
 function private.TryLoginBox()
 	local Catchup = Wanted.Catchup
-	if not Bounties:CanInterrupt() or (Catchup and Catchup:HasRequest()) then
+	-- A Discord request is asked first, but only for a minute: one closed with Escape stays unanswered
+	private.loginStart = private.loginStart or GetTime()
+	local requestFirst = Catchup and Catchup:HasRequest() and GetTime() - private.loginStart < REQUEST_WAIT_SECONDS
+	if not Bounties:CanInterrupt() or requestFirst then
 		C_Timer.After(RETRY_SECONDS, private.TryLoginBox)
 		return
 	end
@@ -404,7 +409,7 @@ function private.TryLoginBox()
 	local lines = {}
 	for i, item in ipairs(items) do
 		if not item.pay then
-			state.announced[item.claim.id] = true
+			state.announced[item.bounty.id] = item.claim.id
 		end
 		if i <= LOGIN_LINES then
 			tinsert(lines, private.Line(item))
@@ -454,12 +459,13 @@ function private.TryMailBox(visit, payOnly)
 	if visit ~= private.mailVisit or not private.mailOpen or private.mailPrompted or private.mailQuiet then
 		return
 	end
-	local item = private.NextMailItem(payOnly)
-	if not item then
-		return
-	end
+	-- Before any claim is read: not in a fight, and not before the mailbox is up
 	if not Bounties:CanInterrupt() or not (MailFrame and MailFrame:IsShown()) then
 		C_Timer.After(MAIL_RETRY_SECONDS, function() private.TryMailBox(visit, payOnly) end)
+		return
+	end
+	local item = private.NextMailItem(payOnly)
+	if not item then
 		return
 	end
 	private.mailPrompted = true
@@ -491,6 +497,10 @@ function private.AskToPay(item)
 		confirmLabel = "Fill in the mail",
 		cancelLabel = "Not now",
 		onConfirm = function()
+			-- Paid another way since the box came up: nothing to fill in
+			if Bounties:GetWaitingLevel(item.claim) ~= 3 then
+				return
+			end
 			local ok, err = Payments:Prefill(item.claim)
 			if ok then
 				Wanted:Print("Mail to %s filled in with %s. Check it and press Send.", item.hunter, Bounties:FormatMoney(item.owed))
@@ -510,6 +520,10 @@ function private.AskToReview(item)
 		cancelLabel = "Not now",
 		onConfirm = function()
 			-- The existing Confirm dialog; confirming goes on to the payment
+			local level = Bounties:GetWaitingLevel(item.claim)
+			if not level or level == 3 then
+				return
+			end
 			local info = Wanted.Model:GetBountyInfo(item.bounty)
 			if info.claim and info.claim.id == item.claim.id and info.mine then
 				Wanted.Rows:DoAction("confirm", info, private.OfferNextPayment)

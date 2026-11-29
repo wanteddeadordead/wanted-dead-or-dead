@@ -21152,7 +21152,7 @@ print("wanted smoke: report answers checks pass")
 	check(#warns == count + 1 and warns[#warns] == "YOUR BOUNTY WAS CLAIMED / Tresbone Pourriture killed Allagni Quakehammer. Confirm or dispute it in Your bounties.", "the banner on a claim: "..tostring(warns[#warns]))
 	check(sounds[#sounds] == "important", "with the important sound")
 	check(Printed("Wanted:|r Tresbone Pourriture claims your 10g bounty on Allagni Quakehammer. Open Wanted, Your bounties, to confirm or dispute."), "and a chat line")
-	check(ns.Bounties:GetReminderState().announced[claim.id], "the claim is remembered as announced")
+	check(ns.Bounties:GetReminderState().announced[bounty.id] == claim.id, "the claim is remembered as announced for its bounty")
 	count = #warns
 	ns.Bounties:OnVerified(claim)
 	Drain()
@@ -21176,14 +21176,25 @@ print("wanted smoke: report answers checks pass")
 	local early = Relay("Early Eddie", 1, "claim", { bounty = bounty.id, kill = "Early Eddie:k1", victim = "Player-8-R1", victimName = "Allagni Quakehammer", deathId = "rem-early", killT = claim.data.killT - 10 }, clock)
 	Drain()
 	check(ns.Bounties:GetWinningClaim(bounty) == early, "the earlier kill wins now")
-	check(#warns == count + 1 and warns[#warns]:find("Early Eddie killed Allagni Quakehammer", 1, true), "the claim that wins now is announced: "..tostring(warns[#warns]))
-	-- Disputed: forgotten, and the next winner is told of
-	count = #warns
-	ns.Bounties:Decide(early, true)
+	check(#warns == count, "an unwitnessed claim that beats an unwitnessed one waiting is not announced again")
+	-- A hunter filing claim after claim, each with an earlier kill, can't set off a banner for each
+	for i = 1, 10 do
+		Relay("Flip Griefer", i, "claim", { bounty = bounty.id, kill = "Flip Griefer:k"..i, victim = "Player-8-NOT", victimName = "Whoever", deathId = "rem-flip"..i, killT = claim.data.killT - 10 - i }, clock + i)
+	end
 	Drain()
-	check(not ns.Bounties:GetReminderState().announced[early.id], "a decided claim is forgotten")
-	check(ns.Bounties:GetWinningClaim(bounty) == claim, "the first claim wins again")
-	check(#warns == count, "already announced, so not again")
+	check(#warns == count and ns.Bounties:GetWinningClaim(bounty).origin == "Flip Griefer", "ten flipping claims: no banner")
+	local entries = 0
+	for _ in pairs(ns.Bounties:GetReminderState().announced) do entries = entries + 1 end
+	ns.Bounties:PruneReminders()
+	local after = 0
+	for _ in pairs(ns.Bounties:GetReminderState().announced) do after = after + 1 end
+	check(entries == after and ns.Bounties:GetReminderState().announced[bounty.id] == claim.id, "one entry for a bounty, however many claims")
+	-- The poster decides on the claim announced: the one winning now is told of
+	count = #warns
+	ns.Bounties:Decide(claim, true)
+	Drain()
+	check(ns.Bounties:GetReminderState().announced[bounty.id] ~= claim.id, "a decided claim is forgotten")
+	check(#warns == count + 1 and warns[#warns]:find("Flip Griefer killed", 1, true), "the claim winning now is announced: "..tostring(warns[#warns]))
 
 	-- A guild bounty names the guild
 	count = #warns
@@ -21259,10 +21270,6 @@ print("wanted smoke: report answers checks pass")
 	Drain()
 	check(lastDialog == nil, "not over the tour")
 	ns.Tour.IsShown = function() return false end
-	requestWaits = true
-	Drain()
-	check(lastDialog == nil, "not before the Discord bounty request")
-	requestWaits = false
 	Fire("PLAYER_REGEN_DISABLED")
 	Drain()
 	check(lastDialog == nil, "not in a fight")
@@ -21286,7 +21293,7 @@ print("wanted smoke: report answers checks pass")
 	check(box.confirmLabel == "Open Your bounties" and box.cancelLabel == "Later", "its buttons")
 	check(not ns.Payments:IsLoginBoxPending(), "no longer waiting")
 	check(ns.Bounties:GetReminderState().askedAt == clock, "the time is kept")
-	check(ns.Bounties:GetReminderState().announced[fresh.id], "the claims it told of are announced")
+	check(ns.Bounties:GetReminderState().announced[fresh.data.bounty] == fresh.id, "the claims it told of are announced")
 	ConfirmDialog()
 	-- Later closes it: it doesn't come back within six hours, at the next login
 	lastDialog = nil
@@ -21299,6 +21306,18 @@ print("wanted smoke: report answers checks pass")
 	Drain()
 	check(lastDialog and lastDialog.title == "Wanted: your bounties need you", "again after six hours")
 	lastDialog = nil
+	-- A Discord request that is never asked (closed with Escape) holds the box back for a minute only
+	lastDialog = nil
+	HoursLater(7)
+	requestWaits = true
+	Login(true, false)
+	Drain()
+	check(lastDialog == nil, "a request waiting holds the box back")
+	clock = clock + 61
+	Drain()
+	check(lastDialog and lastDialog.title == "Wanted: your bounties need you", "but not for more than a minute")
+	requestWaits = false
+	lastDialog = nil
 	-- One claim: no "and N more"
 	ClearWaiting()
 	local _, only = Claimed("Only Hunter", "Only Target", 40000)
@@ -21310,7 +21329,7 @@ print("wanted smoke: report answers checks pass")
 	-- A decided claim is forgotten
 	ns.Bounties:Decide(only, false)
 	ns.Bounties:PruneReminders()
-	check(not ns.Bounties:GetReminderState().announced[only.id], "a confirmed claim is pruned")
+	check(not ns.Bounties:GetReminderState().announced[only.data.bounty], "a confirmed claim is pruned")
 	-- A malformed save is mended
 	ns.db.reminders = { [me] = { askedAt = "x", announced = 5 } }
 	local state = ns.Bounties:GetReminderState()
@@ -21409,6 +21428,19 @@ print("wanted smoke: report answers checks pass")
 	local copper
 	MoneyInputFrame_SetCopper = function(_, c) copper = c end
 	check(ns.Payments:Prefill(rc) and copper == 100000, "the mail fills in the amount at the kill: "..tostring(copper))
+	-- A box left up after the payment went another way fills in nothing
+	ClearWaiting()
+	local _, cs = Claimed("Stale Payee", "Stale Target", 5000)
+	ns.Bounties:Decide(cs, false)
+	Fire("MAIL_SHOW")
+	Drain()
+	local stale = lastDialog
+	check(stale and stale.title == "Pay Stale Payee", "a pay box for the stale test")
+	ns.Store:NewRecord("payment", { claim = cs.id, bounty = cs.data.bounty, to = "Stale Payee", amount = 5000, side = "payer" })
+	SendMailNameEditBox:SetText("")
+	stale.onConfirm()
+	check(SendMailNameEditBox:GetText() == "", "a payment made meanwhile is not filled in again")
+	Fire("MAIL_CLOSED")
 	GetSendMailMoney = realSendMoney
 	MailFrame._shown = false
 	ClearWaiting()

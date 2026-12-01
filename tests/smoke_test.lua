@@ -18815,6 +18815,25 @@ end)()
 	IsInGroup, IsInRaid, UnitInParty, C_PartyInfo, WorldMapFrame.IsShown = real.IsInGroup, real.IsInRaid, real.UnitInParty, real.C_PartyInfo, real.IsShown
 	clock = startClock
 end)()
+-- /wanted bgnames prints what the scoreboard gives addons: rows, secret names and GUIDs, names with a realm
+;(function()
+	local realPvp, realNum, realSecret = _G.C_PvP, _G.GetNumBattlefieldScores, _G.issecretvalue
+	local rows = {
+		{ name = "Tiberius Lex-Realm Nine", guid = "Player-1-0000000A", faction = 0, classToken = "WARRIOR" },
+		{ name = "Double Power", guid = "secret-guid", faction = 1, classToken = "MAGE" },
+	}
+	_G.C_PvP = { GetScoreInfo = function(i) return rows[i] end, IsMatchComplete = function() return true end }
+	_G.GetNumBattlefieldScores = function() return #rows end
+	_G.issecretvalue = function(v) return v == "secret-guid" end
+	local from = #printed
+	ns:RunCommand("bgnames", "")
+	local out = table.concat(printed, "\n", from + 1)
+	check(out:find("2 rows, match complete true", 1, true) and out:find("Tiberius Lex-Realm Nine", 1, true)
+		and out:find("guid (secret)", 1, true) and out:find("names secret 0, GUIDs secret 1, names with a realm (a '-') 1", 1, true),
+		"bgnames reports the scoreboard: "..out)
+	_G.C_PvP, _G.GetNumBattlefieldScores, _G.issecretvalue = realPvp, realNum, realSecret
+end)()
+
 -- No module registers an event the client forbids (the first 1.19 build's signing seed did, and the game blocked it)
 check(#forbiddenRegistrations == 0, "a forbidden event was registered: "..table.concat(forbiddenRegistrations, ", "))
 

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- /wanted bgnames shows what the battleground scoreboard gives addons on this client: how many rows, whether names and GUIDs are hidden, and which names carry a realm. Run it with the scoreboard open during a match and after it ends. Nothing is kept or sent.
+
 ## [1.33.0] - 2026-11-29
 
 - Wanted now counts each character's honorable kills by where you earned them: in the world, or in battlegrounds and arenas. It counts from the day you install this version; kills from before, or made without Wanted running, are in neither. /wanted hksplit shows your numbers. The Wanted app sends them to wanteddeadordead.com for its World HKs ladder (needs a Wanted app that reads them).

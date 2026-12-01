@@ -725,3 +725,41 @@ Wanted:RegisterCommand("demo", "Development builds: made-up challenges on Home a
 	Wanted:Print("Demo challenges on: made up. Nothing saved. /wanted demo again to turn them off.")
 	Wanted.UI:Show("home")
 end)
+
+-- What the battleground scoreboard gives an addon on this client, for the scoreboard names feed (0b, step 0): each
+-- row's name as the game gives it (with any realm), whether its name and GUID are secret, its side, and the match's
+-- state. Run it with the scoreboard open, during a match and again after it ends.
+Wanted:RegisterCommand("bgnames", "Checks what the battleground scoreboard shows addons: /wanted bgnames (with the scoreboard open, during and after a match)", function()
+	local pvp = C_PvP
+	if not pvp or type(pvp.GetScoreInfo) ~= "function" or type(GetNumBattlefieldScores) ~= "function" then
+		Wanted:Print("bgnames: this client has no battleground scoreboard API.")
+		return
+	end
+	if type(RequestBattlefieldScoreData) == "function" then
+		RequestBattlefieldScoreData()
+	end
+	local secret = type(issecretvalue) == "function" and issecretvalue or function() return false end
+	local complete = type(pvp.IsMatchComplete) == "function" and pvp.IsMatchComplete()
+	local state = type(pvp.GetActiveMatchState) == "function" and pvp.GetActiveMatchState()
+	local n = GetNumBattlefieldScores() or 0
+	Wanted:Print("bgnames: %d rows, match complete %s, state %s (run again if 0: the scoreboard fills a moment later)", n, tostring(complete), tostring(state))
+	local shown, nameSecret, guidSecret, realms = 0, 0, 0, 0
+	for i = 1, n do
+		local info = pvp.GetScoreInfo(i)
+		if info then
+			local name, guid = info.name, info.guid
+			local ns, gs = secret(name), secret(guid)
+			nameSecret, guidSecret = nameSecret + (ns and 1 or 0), guidSecret + (gs and 1 or 0)
+			if not ns and type(name) == "string" and strfind(name, "-", 1, true) then
+				realms = realms + 1
+			end
+			if shown < 5 then
+				shown = shown + 1
+				Wanted:Print("  %d: name %s, guid %s, faction %s, class %s", i, ns and "(secret)" or tostring(name),
+					gs and "(secret)" or tostring(guid), secret(info.faction) and "(secret)" or tostring(info.faction),
+					secret(info.classToken) and "(secret)" or tostring(info.classToken))
+			end
+		end
+	end
+	Wanted:Print("bgnames: of %d rows, names secret %d, GUIDs secret %d, names with a realm (a '-') %d", n, nameSecret, guidSecret, realms)
+end)

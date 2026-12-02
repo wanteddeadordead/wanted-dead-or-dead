@@ -7597,7 +7597,10 @@ end)()
 	check(P("stabby") == "Stabby", "a name is capitalised: "..tostring(P("stabby")))
 	check(P("  Stabby   mcstab ") == "Stabby Mcstab", "a name and surname, spaces trimmed")
 	check(P("Stabby-Realm One") == "Stabby-RealmOne", "a realm is kept, its spaces closed up like the game's")
-	check(P("Stabby Mcstab-Realm") == "Stabby Mcstab-Realm", "name, surname and realm")
+	check(P("Stabby Mcstab-Elsewhere") == "Stabby Mcstab-Elsewhere", "name, surname and another realm")
+	check(P("Stabby Mcstab-realm") == "Stabby Mcstab", "your own realm is no part of the name")
+	check(P("Stabby-Re[a]lm") == nil and P("Stabby-Re lm") == "Stabby-Relm", "a realm is letters, digits and apostrophes")
+	check(P("\195\169lan Vital") == "\195\137lan Vital", "a lower-case accented first letter is capitalised like the game's")
 	check(P("Th\195\169oden") == "Th\195\169oden", "accented letters count once each")
 	check(P("A") == nil and P("") == nil and P("   ") == nil, "one letter or nothing is refused")
 	check(P("Abcdefghijklm") == nil and P("Abcdefghijkl") ~= nil, "more than 12 letters is refused, 12 is fine")
@@ -7635,10 +7638,14 @@ end)()
 	check(kind == nil and not ns.Enemies:IsKoS("Player-9-DUPA") and not ns.Enemies:IsKoS("Player-9-DUPB"), "two players under one name are refused: "..tostring(message))
 	ns.db.players["Player-9-DUPA"], ns.db.players["Player-9-DUPB"], ns.db.players["Player-9-FRIENDLY"] = nil, nil, nil
 
+	kind = ns.Enemies:AddKoSByName("Reason Tester", string.rep("\195\169", 50).."|cffff0000x|r")
+	local r = ns.db.kosPending["reason tester"].reason
+	check(#r == 80 and not r:find("|", 1, true) and not r:find("[\128-\191]$") or r:find("\195\169$"), "a reason is cut on a letter and has no escapes: "..#r)
+	ns.Enemies:RemovePending("reason tester")
 	-- An unseen player needs both parts: a lone first name would wait for ever
 	kind, message = ns.Enemies:AddKoSByName("Loneunseen")
 	check(kind == nil and message == "Type the first and last name." and ns.db.kosPending["loneunseen"] == nil, "a lone first name nobody knows is refused: "..tostring(message))
-	check(ns.Enemies:AddKoSByName("Loneunseen-Realm") == nil, "also with a realm")
+	check(ns.Enemies:AddKoSByName("Loneunseen-Elsewhere") == nil, "also with a realm")
 	-- An unknown name waits, like the Spy import's
 	kind = ns.Enemies:AddKoSByName("Notyet Typed", "owes me gold")
 	local held = ns.db.kosPending["notyet typed"]

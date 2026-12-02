@@ -790,7 +790,12 @@ local function IsNamePart(part)
 	return letters >= NAME_PART_MIN and letters <= NAME_PART_MAX
 end
 
+-- The game spells a name with a capital first letter, accented ones too: a typed lower-case Latin-1 letter
+-- (a-grave to thorn, not the division sign) becomes its capital, as the game's names are compared by lower-casing
 local function Capitalize(part)
+	part = gsub(part, "^\195([\160-\190])", function(second)
+		return second == "\183" and nil or "\195"..string.char(second:byte() - 32)
+	end)
 	return (gsub(part, "^%l", strupper))
 end
 
@@ -821,10 +826,14 @@ function Enemies.ParseKoSName(text)
 	local name = Capitalize(first)..(last ~= "" and (" "..Capitalize(last)) or "")
 	if realm then
 		realm = gsub(realm, "%s+", "")
-		if realm == "" or strfind(realm, "[%c|]") or #realm > 32 then
+		if realm == "" or strfind(realm, "[^%w'\128-\255]") or #realm > 32 then
 			return nil, "That realm name isn't one the game uses."
 		end
-		name = name.."-"..realm
+		-- Your own realm is no part of a name the game gives for a player here
+		local own = GetNormalizedRealmName and GetNormalizedRealmName()
+		if not (own and strlower(own) == strlower(realm)) then
+			name = name.."-"..realm
+		end
 	end
 	return name
 end
@@ -878,7 +887,13 @@ function Enemies:AddKoSByName(text, reason)
 		return nil, err
 	end
 	reason = strtrim(type(reason) == "string" and reason or "")
-	reason = strsub(reason, 1, MAX_REASON)
+	reason = gsub(reason, "[%c|]", "")
+	-- Cut on a character, not in the middle of an accented letter's bytes
+	local cut = MAX_REASON
+	while cut > 0 and string.byte(reason, cut + 1) and string.byte(reason, cut + 1) >= 128 and string.byte(reason, cut + 1) < 192 do
+		cut = cut - 1
+	end
+	reason = strsub(reason, 1, cut)
 	local guid, why = private.FindKnownByName(name)
 	if why then
 		return nil, format("%s: %s.", name, why)

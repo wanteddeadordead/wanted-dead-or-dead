@@ -1484,7 +1484,7 @@ end
 Wanted:RegisterCommand("kos", "Puts a player on Kill on Sight by name: /wanted kos Name, or /wanted kos Name - reason", function(args)
 	local name, reason = Enemies.SplitKoSCommand(args)
 	if name == "" then
-		Wanted:Print("Usage: /wanted kos Name, or /wanted kos Name - reason. A name or Name-Realm, letters only. A player Wanted hasn't seen yet goes on Kill on Sight the first time you see them.")
+		Wanted:Print("Usage: /wanted kos Name, or /wanted kos Name - reason. A name or Name-Realm, letters only; a player Wanted hasn't seen needs first and last name, and goes on Kill on Sight the first time you see them.")
 		return
 	end
 	Enemies:RunAddKoS(name, reason)

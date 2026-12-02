@@ -58,9 +58,40 @@ function private.CreateRow(row)
 	row.last:SetPoint("LEFT", 584, 0)
 	row.last:SetPoint("RIGHT", -4, 0)
 	row.last:SetWordWrap(false)
+	-- A name waiting to be seen (typed or imported) has this instead of the columns
+	row.remove = W:Button(row, "Remove", "secondary", 70, 22, function(self)
+		if self:GetParent().item and self:GetParent().item.pending then
+			Enemies:RemovePending(self:GetParent().item.key)
+			private.built = false
+			private.Refresh()
+		end
+	end)
+	row.remove:SetPoint("RIGHT", -16, 0)
+	row.remove:Hide()
+	row.waiting = Theme:Text(row, "small", "Not seen yet", C.faint)
+	row.waiting:SetPoint("LEFT", 290, 0)
+	row.waiting:Hide()
+end
+
+---A name waiting to be seen: the name, its reason and a Remove button.
+function private.UpdatePendingRow(row, d)
+	row.bar:SetColorTexture(C.red[1], C.red[2], C.red[3], 0.5)
+	row.icon:Hide()
+	row.name:SetText(d.name)
+	row.sub:SetText(Theme:Colorize(d.reason and ("KoS: "..d.reason) or "Kill on Sight", C.red))
+	for _, key in ipairs({ "level", "guild", "wins", "losses", "seen", "last" }) do
+		row[key]:SetText("")
+	end
+	row.waiting:Show()
+	row.remove:Show()
 end
 
 function private.UpdateRow(row, d)
+	if d.pending then
+		return private.UpdatePendingRow(row, d)
+	end
+	row.waiting:Hide()
+	row.remove:Hide()
 	local barColor = d.kos and C.red or (d.bounty > 0 and C.gold) or (d.nearby and C.green) or C.transparent
 	row.bar:SetColorTexture(barColor[1], barColor[2], barColor[3], barColor[4] or 1)
 	Theme:SetClassIcon(row.icon, d.class)
@@ -94,6 +125,36 @@ function private.RefreshNemeses()
 		tile.value:SetText(d and Theme:ClassName(d.name, d.class) or Theme:Colorize("Nobody yet", C.faint))
 		tile.note:SetText(d and n.note(d) or "")
 	end
+end
+
+---The name field is on the Kill on Sight filter, where the nemesis tiles were.
+function private.ShowAddPanel(show)
+	if not private.addPanel then
+		return
+	end
+	private.addPanel:SetShown(show)
+	for _, tile in pairs(private.nemesis) do
+		tile:SetShown(not show)
+	end
+end
+
+---Adds what is typed: a known player goes on Kill on Sight now, any other waits to be seen.
+function private.SubmitName()
+	local kind, message, guid = Enemies:AddKoSByName(private.nameBox:GetText(), private.reasonBox:GetText())
+	private.addMessage:SetText(Theme:Colorize(message, kind and C.green or C.red))
+	if kind then
+		private.nameBox:SetValue("")
+		private.reasonBox:SetValue("")
+		private.nameBox:ClearFocus()
+		private.reasonBox:ClearFocus()
+	end
+	if kind == "now" then
+		Enemies:OfferGuildKoS(guid)
+	elseif kind == "waiting" and Wanted.GuildKoS:Current() and Wanted.GuildKoS:Can("add") then
+		private.addMessage:SetText(Theme:Colorize(message.." The guild's list needs a player Wanted has seen.", C.green))
+	end
+	private.built = false
+	private.Refresh()
 end
 
 function private.Refresh()
@@ -140,7 +201,21 @@ function private.Refresh()
 		header:SetText(strupper(header.labelText)..arrow)
 		header.fs:SetTextColor(unpack(header.key == key and C.text or C.faint))
 	end
-	private.count:SetText(format("%d enem%s", #items, #items == 1 and "y" or "ies"))
+	local players = #items
+	-- Names waiting to be seen follow the players, on the Kill on Sight list only
+	local waiting = 0
+	if private.filter == "kos" then
+		local pending = Enemies:GetPending()
+		sort(pending, function(a, b) return strlower(a.name) < strlower(b.name) end)
+		for _, d in ipairs(pending) do
+			if search == "" or strfind(strlower(d.name), search, 1, true) then
+				tinsert(items, d)
+				waiting = waiting + 1
+			end
+		end
+	end
+	private.count:SetText(format("%d enem%s%s", players, players == 1 and "y" or "ies", waiting > 0 and format(", %d not seen yet", waiting) or ""))
+	private.ShowAddPanel(private.filter == "kos")
 	local importable = Wanted.KoSImport and Wanted.KoSImport:SpyCountCached() or 0
 	private.import:SetText(format("Import Kill on Sight (%d)", importable))
 	private.import:SetShown(importable > 0)
@@ -202,6 +277,31 @@ UI:RegisterPage("enemies", {
 			private.nemesis[n.key] = tile
 			previous = tile
 		end
+
+		-- Add a name: shown in place of the tiles on the Kill on Sight filter
+		local panel = CreateFrame("Frame", nil, container)
+		panel:SetPoint("TOPLEFT")
+		panel:SetPoint("TOPRIGHT")
+		panel:SetHeight(TOP - 8)
+		panel:Hide()
+		private.addPanel = panel
+		local label = W:SectionLabel(panel, "Add a name")
+		label:SetPoint("TOPLEFT", 0, -2)
+		private.nameBox = W:Input(panel, 190, "Name or Name-Realm", function() private.addMessage:SetText("") end)
+		private.nameBox:SetPoint("TOPLEFT", 0, -20)
+		private.reasonBox = W:Input(panel, 270, "Reason (optional)")
+		private.reasonBox:SetMaxLetters(80)
+		private.reasonBox:SetPoint("LEFT", private.nameBox, "RIGHT", 8, 0)
+		local add = W:Button(panel, "Add", "primary", 70, 28, private.SubmitName)
+		add:SetPoint("LEFT", private.reasonBox, "RIGHT", 8, 0)
+		private.nameBox.onEnter = private.SubmitName
+		private.reasonBox.onEnter = private.SubmitName
+		W:AttachTooltip(add, "Add a name", "Puts a player on Kill on Sight by name (/wanted kos Name works too). A player Wanted already knows goes on at once. Any other waits, and goes on the first time you see them yourself, not from another player's sighting. A name nobody sees in 30 days is dropped.")
+		private.addMessage = Theme:Text(panel, "small", "")
+		private.addMessage:SetPoint("TOPLEFT", private.nameBox, "BOTTOMLEFT", 0, -6)
+		private.addMessage:SetPoint("RIGHT", panel, "RIGHT", -12, 0)
+		private.addMessage:SetJustifyH("LEFT")
+		private.addMessage:SetWordWrap(false)
 
 		local filter = W:Segmented(container, {
 			{ key = "all", label = "All enemies" },
@@ -265,8 +365,19 @@ UI:RegisterPage("enemies", {
 		local list = W:List(container, ROW_HEIGHT, floor((height - listTop) / ROW_HEIGHT), private.CreateRow, private.UpdateRow)
 		list:SetPoint("TOPLEFT", 0, -listTop)
 		list:SetPoint("TOPRIGHT", 0, -listTop)
-		list.onClick = function(d) EnemyMenu:Show(d) end
+		list.onClick = function(d)
+			if not d.pending then
+				EnemyMenu:Show(d)
+			end
+		end
 		list.onEnter = function(row, d)
+			if d.pending then
+				GameTooltip:SetOwner(row, "ANCHOR_CURSOR_RIGHT", 16, 0)
+				GameTooltip:SetText(d.name)
+				GameTooltip:AddLine("Not seen yet. They go on Kill on Sight the first time you see them yourself.", 1, 1, 1, true)
+				GameTooltip:Show()
+				return
+			end
 			GameTooltip:SetOwner(row, "ANCHOR_CURSOR_RIGHT", 16, 0)
 			GameTooltip:SetText(Theme:ClassName(d.name, d.class))
 			EnemyMenu:AddTooltip(d)

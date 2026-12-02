@@ -425,13 +425,13 @@ function private.Scan(unit)
 		stats.first = stats.first or GetServerTime()
 		stats.last = GetServerTime()
 		stats.name = name
-		-- An imported name waiting to be seen (KoSImport) goes on Kill on Sight now, so the first alert is that one
+		-- A name waiting to be seen (imported, or typed) goes on Kill on Sight now, so the first alert is that one
 		local pending = Wanted.db.kosPending[strlower(name)]
 		if pending and not Wanted.db.kos[guid] then
 			Enemies:SetKoS(guid, name, true)
 			Enemies:SetReason(guid, pending.reason)
 			Wanted.db.kosPending[strlower(name)] = nil
-			Wanted:Log("Enemies: %s, imported from %s, is on Kill on Sight now", name, tostring(pending.from))
+			Wanted:Log("Enemies: %s, added by name (%s), is on Kill on Sight now", name, tostring(pending.from))
 		end
 		Fire("new", entry)
 		private.Share(entry)
@@ -775,6 +775,190 @@ function Enemies:SetKoSGuild(guild, on, reason)
 		Wanted.db.kosGuilds[guild] = nil
 	end
 	Fire("lists", nil)
+end
+
+-- A typed name: one or two parts (a name and a surname on Forever), each 2 to 12 letters, then an optional "-Realm".
+-- Bytes of 128 and up are the letters of accented names in UTF-8; a character counts once however many bytes it has.
+local NAME_PART_MIN, NAME_PART_MAX = 2, 12
+local MAX_REASON = 80
+
+local function IsNamePart(part)
+	if not part or strfind(part, "[^A-Za-z\128-\255]") then
+		return false
+	end
+	local letters = #(gsub(part, "[\128-\191]", ""))
+	return letters >= NAME_PART_MIN and letters <= NAME_PART_MAX
+end
+
+local function Capitalize(part)
+	return (gsub(part, "^%l", strupper))
+end
+
+---Reads a typed player name: "Name", "First Last" or either with "-Realm". Returns the name as the game spells it,
+---with a realm only when one was typed, or nil and what is wrong.
+---@param text string
+---@return string? name
+---@return string? err
+function Enemies.ParseKoSName(text)
+	text = strtrim(type(text) == "string" and text or "")
+	if text == "" then
+		return nil, "Type a player's name."
+	end
+	local base, realm = strmatch(text, "^([^%-]+)%-([^%-]+)$")
+	if not base then
+		if strfind(text, "%-") then
+			return nil, "Use Name or Name-Realm, with one dash."
+		end
+		base = text
+	end
+	local first, last, extra = strmatch(strtrim(base), "^(%S+)%s*(%S*)%s*(.*)$")
+	if extra ~= "" then
+		return nil, "A name is one or two words of letters."
+	end
+	if not IsNamePart(first) or (last ~= "" and not IsNamePart(last)) then
+		return nil, format("Names are letters only, %d to %d for each part.", NAME_PART_MIN, NAME_PART_MAX)
+	end
+	local name = Capitalize(first)..(last ~= "" and (" "..Capitalize(last)) or "")
+	if realm then
+		realm = gsub(realm, "%s+", "")
+		if realm == "" or strfind(realm, "[%c|]") or #realm > 32 then
+			return nil, "That realm name isn't one the game uses."
+		end
+		name = name.."-"..realm
+	end
+	return name
+end
+
+---The player Wanted knows by a typed name: nil when none, or nil and why when the name can't be told apart.
+---With a realm the whole name must match; without one a name matches in any realm, and a lone first name matches
+---when exactly one known player has it (never a guess between several).
+---@return string? guid
+---@return string? why
+function private.FindKnownByName(name)
+	local lower = strlower(name)
+	if strfind(lower, "%-") then
+		for guid, player in pairs(Wanted.db.players) do
+			if type(player.name) == "string" and strlower(player.name) == lower then
+				return guid
+			end
+		end
+		return nil
+	end
+	local guid, _, why = Wanted.Store:FindPlayerByName(name)
+	if guid or why then
+		return guid, why
+	end
+	if not strfind(name, " ") then
+		local found, count = nil, 0
+		for g, player in pairs(Wanted.db.players) do
+			local first = type(player.name) == "string" and strmatch(strlower(player.name), "^([^%s%-]+)")
+			if first == lower then
+				found, count = g, count + 1
+			end
+		end
+		if count == 1 then
+			return found
+		elseif count > 1 then
+			return nil, "several players share that first name; type the whole name"
+		end
+	end
+	return nil
+end
+
+---Puts a typed player on Kill on Sight. A player Wanted already knows goes on at once; any other waits in
+---WantedDB.kosPending and goes on the first time this client sees them itself (never from a peer's sighting).
+---@param text string "Name" or "Name-Realm"
+---@param reason string?
+---@return string? kind "now", "waiting" or "already"; nil when refused
+---@return string message what to tell the player
+---@return string? guid the player, when known
+function Enemies:AddKoSByName(text, reason)
+	local name, err = Enemies.ParseKoSName(text)
+	if not name then
+		return nil, err
+	end
+	reason = strtrim(type(reason) == "string" and reason or "")
+	reason = strsub(reason, 1, MAX_REASON)
+	local guid, why = private.FindKnownByName(name)
+	if why then
+		return nil, format("%s: %s.", name, why)
+	end
+	if guid then
+		local player = Wanted.db.players[guid]
+		if player.faction and player.faction == private.playerFaction then
+			return nil, format("%s is on your own faction.", player.name or name)
+		end
+		if Wanted.db.kos[guid] then
+			return "already", format("%s is already on Kill on Sight.", Wanted.db.kos[guid].name or name), guid
+		end
+		Enemies:SetKoS(guid, player.name or name, true)
+		Enemies:SetReason(guid, reason)
+		return "now", format("%s is on Kill on Sight.", player.name or name), guid
+	end
+	local key = strlower(name)
+	if Wanted.db.kosPending[key] then
+		return "already", format("%s is already waiting to be seen.", name)
+	end
+	Wanted.db.kosPending[key] = { name = name, reason = reason ~= "" and reason or nil, t = GetServerTime(), from = "typed" }
+	Fire("lists", nil)
+	return "waiting", format("%s isn't known to Wanted yet. They go on Kill on Sight the first time you see them.", name)
+end
+
+---Removes a name waiting to be seen.
+---@param key string the lower-case name
+function Enemies:RemovePending(key)
+	Wanted.db.kosPending[key] = nil
+	Fire("lists", nil)
+end
+
+---The names waiting to be seen, as rows for the Kill on Sight list.
+---@return table[]
+function Enemies:GetPending()
+	local list = {}
+	for key, entry in pairs(Wanted.db.kosPending) do
+		if type(entry) == "table" then
+			tinsert(list, { pending = true, key = key, name = entry.name or key, reason = entry.reason, from = entry.from, t = entry.t })
+		end
+	end
+	return list
+end
+
+---"Name" or "Name - reason" from the slash command.
+---@param args string
+---@return string name
+---@return string reason
+function Enemies.SplitKoSCommand(args)
+	args = strtrim(args or "")
+	local name, reason = strmatch(args, "^(.-)%s+%-%s+(.*)$")
+	if not name then
+		return args, ""
+	end
+	return strtrim(name), strtrim(reason)
+end
+
+---Adds by name and says what happened in chat, offering the guild's list for a player Wanted knows.
+---@return boolean ok
+function Enemies:RunAddKoS(text, reason)
+	local kind, message, guid = Enemies:AddKoSByName(text, reason)
+	Wanted:Print("%s", message)
+	if kind == "now" and guid and Wanted.EnemyMenu then
+		Enemies:OfferGuildKoS(guid)
+	elseif kind == "waiting" and Wanted.GuildKoS and Wanted.GuildKoS:Current() and Wanted.GuildKoS:Can("add") then
+		Wanted:Print("Your guild's Kill on Sight needs a player Wanted has seen: add them there after you do.")
+	end
+	return kind ~= nil
+end
+
+---Asks whether to add a known player to the guild's Kill on Sight, when the guild uses it and this rank may add.
+---@param guid string
+function Enemies:OfferGuildKoS(guid)
+	local book = Wanted.GuildKoS and Wanted.GuildKoS:Current()
+	if book and book.settings.enabled and Wanted.GuildKoS:Can("add") then
+		local d = Enemies:Describe(guid)
+		if not d.guildKos then
+			Wanted.EnemyMenu:AddToGuildKoS(d, false)
+		end
+	end
 end
 
 function Enemies:SetReason(guid, reason)
@@ -1292,3 +1476,12 @@ function private.UnderNewPlayerCap(sender)
 	end
 	return entry.count <= MAX_NEW_SHARED_PER_MINUTE
 end
+
+Wanted:RegisterCommand("kos", "Puts a player on Kill on Sight by name: /wanted kos Name, or /wanted kos Name - reason", function(args)
+	local name, reason = Enemies.SplitKoSCommand(args)
+	if name == "" then
+		Wanted:Print("Usage: /wanted kos Name, or /wanted kos Name - reason. A name or Name-Realm, letters only. A player Wanted hasn't seen yet goes on Kill on Sight the first time you see them.")
+		return
+	end
+	Enemies:RunAddKoS(name, reason)
+end)

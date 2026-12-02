@@ -838,10 +838,13 @@ function Enemies.ParseKoSName(text)
 	return name
 end
 
----Whether this client itself knows the player: it saw them (ownSeen) or the game gave their name. A name only a
----peer's shared sighting gave is the peer's word, which never decides which player a typed name means.
-function private.KnownHere(guid, player)
-	return type(player) == "table" and (player.ownSeen ~= nil or Store:GameName(guid) ~= nil)
+---The name this client can vouch for: the game's own for the player, else the stored one when this client saw them.
+---A stored name can be a peer's word even when the game names the player now, so it is never taken on its own.
+function private.KnownName(guid, player)
+	if type(player) ~= "table" then
+		return nil
+	end
+	return Store:GameName(guid) or (player.ownSeen ~= nil and type(player.name) == "string" and player.name) or nil
 end
 
 ---The player this client knows by a typed name: nil when none, or nil and why when the name can't be told apart.
@@ -854,8 +857,9 @@ function private.FindKnownByName(name)
 	local hasRealm = strfind(lower, "%-") ~= nil
 	local found, count = nil, 0
 	for guid, player in pairs(Wanted.db.players) do
-		if type(player.name) == "string" and private.KnownHere(guid, player) then
-			local full = strlower(player.name)
+		local known = private.KnownName(guid, player)
+		if known then
+			local full = strlower(known)
 			local nameOnly = strmatch(full, "^([^%-]+)") or full
 			local first = strmatch(nameOnly, "^(%S+)")
 			if full == lower or (not hasRealm and (nameOnly == lower or (not strfind(lower, " ") and first == lower))) then

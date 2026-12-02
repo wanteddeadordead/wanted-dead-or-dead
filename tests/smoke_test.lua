@@ -7635,6 +7635,10 @@ end)()
 	check(kind == nil and not ns.Enemies:IsKoS("Player-9-DUPA") and not ns.Enemies:IsKoS("Player-9-DUPB"), "two players under one name are refused: "..tostring(message))
 	ns.db.players["Player-9-DUPA"], ns.db.players["Player-9-DUPB"], ns.db.players["Player-9-FRIENDLY"] = nil, nil, nil
 
+	-- An unseen player needs both parts: a lone first name would wait for ever
+	kind, message = ns.Enemies:AddKoSByName("Loneunseen")
+	check(kind == nil and message == "Type the first and last name." and ns.db.kosPending["loneunseen"] == nil, "a lone first name nobody knows is refused: "..tostring(message))
+	check(ns.Enemies:AddKoSByName("Loneunseen-Realm") == nil, "also with a realm")
 	-- An unknown name waits, like the Spy import's
 	kind = ns.Enemies:AddKoSByName("Notyet Typed", "owes me gold")
 	local held = ns.db.kosPending["notyet typed"]

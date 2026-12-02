@@ -895,6 +895,10 @@ function Enemies:AddKoSByName(text, reason)
 		Enemies:SetReason(guid, reason)
 		return "now", format("%s is on Kill on Sight.", player.name or name), guid
 	end
+	-- A lone first name would wait for a sighting it can never match: unseen players need both parts
+	if not strfind((gsub(name, "%-.*$", "")), " ") then
+		return nil, "Type the first and last name."
+	end
 	local key = strlower(name)
 	if Wanted.db.kosPending[key] then
 		return "already", format("%s is already waiting to be seen.", name)

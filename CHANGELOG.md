@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- You can put a player on Kill on Sight by typing their name. On Enemies, under Kill on Sight, the Add a name box takes a name, Name-Realm if you need the realm, and an optional reason. Or type /wanted kos Name, or /wanted kos Name - reason. A name is one or two words of letters, 2 to 12 letters each. A player Wanted already knows goes on Kill on Sight at once. Any other name waits, shown in the list as Not seen yet with a Remove button, and goes on Kill on Sight the first time you see that player yourself. A sighting another Wanted user shares never does it, and a name nobody sees in 30 days is dropped. When your guild uses Guild Kill on Sight and your rank can add to it, you are asked whether to add a known player to the guild's list too, with the officer review if the guild uses it. Untested in game.
+
 ## [1.33.0] - 2026-11-29
 
 - Wanted now counts each character's honorable kills by where you earned them: in the world, or in battlegrounds and arenas. It counts from the day you install this version; kills from before, or made without Wanted running, are in neither. /wanted hksplit shows your numbers. The Wanted app sends them to wanteddeadordead.com for its World HKs ladder (needs a Wanted app that reads them).

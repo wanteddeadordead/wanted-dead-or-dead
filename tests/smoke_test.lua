@@ -7590,6 +7590,122 @@ end
 	ns.db.kosPending["full name"] = nil
 	ns.Enemies:SetKoS("Player-9-ONLYONE", "Uniqfirst Solo", false)
 end)()
+-- Kill on Sight by typed name: validated like the game's names, a known player goes on at once, any other waits
+-- (the Spy import's own list) and goes on only from this client's own sighting, never a peer's
+;(function()
+	local P = ns.Enemies.ParseKoSName
+	check(P("stabby") == "Stabby", "a name is capitalised: "..tostring(P("stabby")))
+	check(P("  Stabby   mcstab ") == "Stabby Mcstab", "a name and surname, spaces trimmed")
+	check(P("Stabby-Realm One") == "Stabby-RealmOne", "a realm is kept, its spaces closed up like the game's")
+	check(P("Stabby Mcstab-Realm") == "Stabby Mcstab-Realm", "name, surname and realm")
+	check(P("Th\195\169oden") == "Th\195\169oden", "accented letters count once each")
+	check(P("A") == nil and P("") == nil and P("   ") == nil, "one letter or nothing is refused")
+	check(P("Abcdefghijklm") == nil and P("Abcdefghijkl") ~= nil, "more than 12 letters is refused, 12 is fine")
+	check(P("Bob2") == nil and P("B0b") == nil and P("Bob!") == nil and P("Bob_x") == nil, "letters only")
+	check(P("One Two Three") == nil, "three words are refused")
+	check(P("Bob-") == nil and P("-Realm") == nil and P("Bob-A-B") == nil, "a stray dash is refused")
+	check(select(2, P("Bob2")) ~= nil, "a refusal says why")
+	local split, why = ns.Enemies.SplitKoSCommand("Stabby Mcstab - camps the Crossroads")
+	check(split == "Stabby Mcstab" and why == "camps the Crossroads", "the command splits the name from its reason")
+	check(ns.Enemies.SplitKoSCommand("Stabby-Realm") == "Stabby-Realm", "a realm's dash isn't a reason divider")
+	check(select(2, ns.Enemies.SplitKoSCommand("Bob")) == "", "no reason is an empty one")
+
+	-- A known player goes on at once, with the reason
+	ns.Enemies:SetKoS("Player-9-ENEMY", "Stabby Mcstab", false)
+	ns.Store:UpdatePlayer("Player-9-ENEMY", { name = "Stabby Mcstab", faction = "Alliance" })
+	local kind, message, guid = ns.Enemies:AddKoSByName("stabby mcstab", "camps the Crossroads")
+	check(kind == "now" and guid == "Player-9-ENEMY" and ns.Enemies:IsKoS("Player-9-ENEMY"), "a known player is on Kill on Sight at once: "..tostring(message))
+	check(ns.db.kos["Player-9-ENEMY"].reason == "camps the Crossroads", "with the reason")
+	check(next(ns.db.kosPending) == nil, "nothing waits for them")
+	check(ns.Enemies:AddKoSByName("Stabby Mcstab") == "already", "again says already")
+	ns.Enemies:SetKoS("Player-9-ENEMY", "Stabby Mcstab", false)
+	-- A first name alone is theirs only when exactly one known player has it
+	ns.Store:UpdatePlayer("Player-9-SOLO", { name = "Zzsolo Only", faction = "Alliance" })
+	check(ns.Enemies:AddKoSByName("Zzsolo") == "now" and ns.Enemies:IsKoS("Player-9-SOLO"), "a first name one known player has is theirs")
+	ns.Enemies:SetKoS("Player-9-SOLO", "Zzsolo Only", false)
+	ns.db.players["Player-9-SOLO"] = nil
+	-- Your own faction is refused
+	ns.Store:UpdatePlayer("Player-9-FRIENDLY", { name = "Friendly Pal", faction = "Horde" })
+	kind, message = ns.Enemies:AddKoSByName("Friendly Pal")
+	check(kind == nil and message:find("own faction", 1, true) and not ns.Enemies:IsKoS("Player-9-FRIENDLY"), "a player of your own faction is refused: "..tostring(message))
+	-- Two known players under one name are never guessed between
+	ns.Store:UpdatePlayer("Player-9-DUPA", { name = "Dupe Twin", faction = "Alliance" })
+	ns.Store:UpdatePlayer("Player-9-DUPB", { name = "Dupe Twin", faction = "Alliance" })
+	kind, message = ns.Enemies:AddKoSByName("Dupe Twin")
+	check(kind == nil and not ns.Enemies:IsKoS("Player-9-DUPA") and not ns.Enemies:IsKoS("Player-9-DUPB"), "two players under one name are refused: "..tostring(message))
+	ns.db.players["Player-9-DUPA"], ns.db.players["Player-9-DUPB"], ns.db.players["Player-9-FRIENDLY"] = nil, nil, nil
+
+	-- An unknown name waits, like the Spy import's
+	kind = ns.Enemies:AddKoSByName("Notyet Typed", "owes me gold")
+	local held = ns.db.kosPending["notyet typed"]
+	check(kind == "waiting" and held and held.name == "Notyet Typed" and held.reason == "owes me gold" and held.from == "typed", "an unknown name waits with its reason")
+	check(ns.Enemies:AddKoSByName("notyet typed") == "already", "the same name twice waits once")
+	check(#ns.Enemies:GetPending() == 1 and ns.Enemies:GetPending()[1].name == "Notyet Typed", "the page can list it")
+	-- A peer's sighting of that name doesn't turn it on
+	ns.Enemies:OnSharedSighting({ g = "Player-9-TYPED", n = "Notyet Typed", c = "MAGE", l = 20, z = "The Barrens", m = 10, x = 50, y = 40 }, "Some Friend")
+	check(not ns.Enemies:IsKoS("Player-9-TYPED") and ns.db.kosPending["notyet typed"] ~= nil, "a peer's sighting never turns a waiting name on")
+	-- A peer's sighting also makes the player known: typing the name now adds them directly
+	ns.Enemies:RemovePending("notyet typed")
+	check(next(ns.db.kosPending) == nil, "a waiting name can be removed")
+	ns.db.players["Player-9-TYPED"] = nil
+	ns.Enemies:AddKoSByName("Notyet Typed", "owes me gold")
+	-- The player's own sighting does, before the first alert
+	local warned = {}
+	local realWarn = ns.Alerts.Warn
+	ns.Alerts.Warn = function(_, title) warned[#warned + 1] = title end
+	enemyUnits.nameplate45 = { guid = "Player-9-TYPED", name = "Notyet Typed", class = "MAGE", level = 22 }
+	Fire("NAME_PLATE_UNIT_ADDED", "nameplate45")
+	RunTimers()
+	ns.Alerts.Warn = realWarn
+	check(ns.Enemies:IsKoS("Player-9-TYPED") and ns.db.kos["Player-9-TYPED"].reason == "owes me gold", "your own sighting puts a waiting name on Kill on Sight, with its reason")
+	check(warned[1] and warned[1]:find("KILL ON SIGHT: Notyet Typed", 1, true), "the first alert is the Kill on Sight one: "..tostring(warned[1]))
+	check(ns.db.kosPending["notyet typed"] == nil, "and it stops waiting")
+	enemyUnits.nameplate45 = nil
+	ns.Enemies:SetKoS("Player-9-TYPED", "Notyet Typed", false)
+
+	-- The slash command
+	local lines = ns:CapturePrints(function() SlashCmdList.WANTED("kos") end)
+	check(lines[1] and lines[1]:find("Usage: /wanted kos", 1, true), "/wanted kos alone says how to use it")
+	lines = ns:CapturePrints(function() SlashCmdList.WANTED("kos Cmd Typed - from chat") end)
+	check(ns.db.kosPending["cmd typed"] and ns.db.kosPending["cmd typed"].reason == "from chat", "/wanted kos Name - reason holds an unknown name")
+	lines = ns:CapturePrints(function() SlashCmdList.WANTED("kos Bad1 Name") end)
+	check(ns.db.kosPending["bad1 name"] == nil and lines[1] and lines[1]:find("letters only", 1, true), "a bad name is refused with the rule: "..tostring(lines[1]))
+	SlashCmdList.WANTED("kos Stabby Mcstab")
+	check(ns.Enemies:IsKoS("Player-9-ENEMY"), "/wanted kos Name puts a known player on at once")
+	ns.Enemies:SetKoS("Player-9-ENEMY", "Stabby Mcstab", false)
+	ns.Enemies:RemovePending("cmd typed")
+
+	-- The Enemies page: the Add a name fields on the Kill on Sight filter, and the waiting names listed
+	ns.UI:Show("enemies")
+	ns.UI:Refresh()
+	ns.Enemies:AddKoSByName("Listed Waiter")
+	ns.UI:Refresh()
+	local seenWaiting
+	for _, fs in ipairs(Mock.fontStrings) do if fs._text == "Add a name" or fs._text == "ADD A NAME" then seenWaiting = true end end
+	check(seenWaiting, "the Enemies page has an Add a name label")
+	-- Typing a name there and pressing Add; the page then lists the waiting name
+	local kosTab, nameBox, addButton
+	for _, fs in ipairs(Mock.fontStrings) do
+		if fs._text == "All enemies" and fs._parent and fs._parent._parent and fs._parent._parent.Select then kosTab = fs._parent._parent end
+		if fs._text == "Name or Name-Realm" then nameBox = fs._parent end
+		if fs._text == "Add" and fs._parent and fs._parent._scripts and fs._parent._scripts.OnClick then addButton = fs._parent end
+	end
+	check(kosTab and nameBox and addButton, "the Kill on Sight filter, the name box and the Add button exist")
+	if kosTab and nameBox and addButton then
+		kosTab:Select("kos")
+		nameBox:SetText("Page Typed")
+		addButton._scripts.OnClick(addButton)
+		check(ns.db.kosPending["page typed"] ~= nil, "Add on the page holds an unknown name")
+		nameBox:SetText("Bad1")
+		addButton._scripts.OnClick(addButton)
+		check(ns.db.kosPending["bad1"] == nil and nameBox:GetText() == "Bad1", "a bad name is refused and stays in the box to fix")
+		nameBox:SetText("")
+		ns.Enemies:RemovePending("page typed")
+		kosTab:Select("all")
+	end
+	ns.Enemies:RemovePending("listed waiter")
+	check(next(ns.db.kosPending) == nil, "the tests leave nothing waiting")
+end)()
 -- Kill on Sight for a whole guild on your own list: every member alerts as Kill on Sight, the Enemies page's Kill on
 -- Sight filter lists the members known (yours and other Wanted users' sightings), and the menu adds and removes it
 ;(function()

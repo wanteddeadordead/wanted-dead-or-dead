@@ -899,15 +899,16 @@ function Enemies:AddKoSByName(text, reason)
 	end
 	if guid then
 		local player = Wanted.db.players[guid]
+		local known = private.KnownName(guid, player) or name
 		if player.faction and player.faction == private.playerFaction then
-			return nil, format("%s is on your own faction.", player.name or name)
+			return nil, format("%s is on your own faction.", known)
 		end
 		if Wanted.db.kos[guid] then
 			return "already", format("%s is already on Kill on Sight.", Wanted.db.kos[guid].name or name), guid
 		end
-		Enemies:SetKoS(guid, player.name or name, true)
+		Enemies:SetKoS(guid, known, true)
 		Enemies:SetReason(guid, reason)
-		return "now", format("%s is on Kill on Sight.", player.name or name), guid
+		return "now", format("%s is on Kill on Sight.", known), guid
 	end
 	-- A lone first name would wait for a sighting it can never match: unseen players need both parts
 	if not strfind((gsub(name, "%-.*$", "")), " ") then

@@ -7615,7 +7615,7 @@ end)()
 
 	-- A known player goes on at once, with the reason
 	ns.Enemies:SetKoS("Player-9-ENEMY", "Stabby Mcstab", false)
-	ns.Store:UpdatePlayer("Player-9-ENEMY", { name = "Stabby Mcstab", faction = "Alliance" })
+	ns.Store:UpdatePlayer("Player-9-ENEMY", { name = "Stabby Mcstab", faction = "Alliance", ownSeen = 1790000000 })
 	local kind, message, guid = ns.Enemies:AddKoSByName("stabby mcstab", "camps the Crossroads")
 	check(kind == "now" and guid == "Player-9-ENEMY" and ns.Enemies:IsKoS("Player-9-ENEMY"), "a known player is on Kill on Sight at once: "..tostring(message))
 	check(ns.db.kos["Player-9-ENEMY"].reason == "camps the Crossroads", "with the reason")
@@ -7623,17 +7623,17 @@ end)()
 	check(ns.Enemies:AddKoSByName("Stabby Mcstab") == "already", "again says already")
 	ns.Enemies:SetKoS("Player-9-ENEMY", "Stabby Mcstab", false)
 	-- A first name alone is theirs only when exactly one known player has it
-	ns.Store:UpdatePlayer("Player-9-SOLO", { name = "Zzsolo Only", faction = "Alliance" })
+	ns.Store:UpdatePlayer("Player-9-SOLO", { name = "Zzsolo Only", faction = "Alliance", ownSeen = 1790000000 })
 	check(ns.Enemies:AddKoSByName("Zzsolo") == "now" and ns.Enemies:IsKoS("Player-9-SOLO"), "a first name one known player has is theirs")
 	ns.Enemies:SetKoS("Player-9-SOLO", "Zzsolo Only", false)
 	ns.db.players["Player-9-SOLO"] = nil
 	-- Your own faction is refused
-	ns.Store:UpdatePlayer("Player-9-FRIENDLY", { name = "Friendly Pal", faction = "Horde" })
+	ns.Store:UpdatePlayer("Player-9-FRIENDLY", { name = "Friendly Pal", faction = "Horde", ownSeen = 1790000000 })
 	kind, message = ns.Enemies:AddKoSByName("Friendly Pal")
 	check(kind == nil and message:find("own faction", 1, true) and not ns.Enemies:IsKoS("Player-9-FRIENDLY"), "a player of your own faction is refused: "..tostring(message))
 	-- Two known players under one name are never guessed between
-	ns.Store:UpdatePlayer("Player-9-DUPA", { name = "Dupe Twin", faction = "Alliance" })
-	ns.Store:UpdatePlayer("Player-9-DUPB", { name = "Dupe Twin", faction = "Alliance" })
+	ns.Store:UpdatePlayer("Player-9-DUPA", { name = "Dupe Twin", faction = "Alliance", ownSeen = 1790000000 })
+	ns.Store:UpdatePlayer("Player-9-DUPB", { name = "Dupe Twin", faction = "Alliance", ownSeen = 1790000000 })
 	kind, message = ns.Enemies:AddKoSByName("Dupe Twin")
 	check(kind == nil and not ns.Enemies:IsKoS("Player-9-DUPA") and not ns.Enemies:IsKoS("Player-9-DUPB"), "two players under one name are refused: "..tostring(message))
 	ns.db.players["Player-9-DUPA"], ns.db.players["Player-9-DUPB"], ns.db.players["Player-9-FRIENDLY"] = nil, nil, nil
@@ -7655,10 +7655,19 @@ end)()
 	-- A peer's sighting of that name doesn't turn it on
 	ns.Enemies:OnSharedSighting({ g = "Player-9-TYPED", n = "Notyet Typed", c = "MAGE", l = 20, z = "The Barrens", m = 10, x = 50, y = 40 }, "Some Friend")
 	check(not ns.Enemies:IsKoS("Player-9-TYPED") and ns.db.kosPending["notyet typed"] ~= nil, "a peer's sighting never turns a waiting name on")
-	-- A peer's sighting also makes the player known: typing the name now adds them directly
+	-- A name only a peer gave never picks the player: the name waits, so the real player is the one marked
 	ns.Enemies:RemovePending("notyet typed")
-	check(next(ns.db.kosPending) == nil, "a waiting name can be removed")
+	kind = ns.Enemies:AddKoSByName("Notyet Typed", "owes me gold")
+	check(kind == "waiting" and not ns.Enemies:IsKoS("Player-9-TYPED"), "a player only a peer named isn't known: the name waits, the fake GUID is not marked")
 	ns.db.players["Player-9-TYPED"] = nil
+	-- Two peer-made GUIDs under one name neither block the add nor get picked
+	ns.Enemies:OnSharedSighting({ g = "Player-9-FAKE1", n = "Camper Carl", c = "MAGE", l = 20, z = "The Barrens", m = 10, x = 50, y = 40 }, "Some Friend")
+	ns.Enemies:OnSharedSighting({ g = "Player-9-FAKE2", n = "Camper Carl", c = "MAGE", l = 20, z = "The Barrens", m = 10, x = 50, y = 41 }, "Some Friend")
+	check(ns.Enemies:AddKoSByName("Camper Carl") == "waiting" and not ns.Enemies:IsKoS("Player-9-FAKE1") and not ns.Enemies:IsKoS("Player-9-FAKE2"), "two peer-made GUIDs under one name: the name waits, neither is marked")
+	ns.Enemies:RemovePending("camper carl")
+	ns.db.players["Player-9-FAKE1"], ns.db.players["Player-9-FAKE2"] = nil, nil
+	-- Waiting, then the real player is seen by this client
+	check(next(ns.db.kosPending) ~= nil, "a waiting name is held")
 	ns.Enemies:AddKoSByName("Notyet Typed", "owes me gold")
 	-- The player's own sighting does, before the first alert
 	local warned = {}

@@ -838,40 +838,35 @@ function Enemies.ParseKoSName(text)
 	return name
 end
 
----The player Wanted knows by a typed name: nil when none, or nil and why when the name can't be told apart.
+---Whether this client itself knows the player: it saw them (ownSeen) or the game gave their name. A name only a
+---peer's shared sighting gave is the peer's word, which never decides which player a typed name means.
+function private.KnownHere(guid, player)
+	return type(player) == "table" and (player.ownSeen ~= nil or Store:GameName(guid) ~= nil)
+end
+
+---The player this client knows by a typed name: nil when none, or nil and why when the name can't be told apart.
 ---With a realm the whole name must match; without one a name matches in any realm, and a lone first name matches
 ---when exactly one known player has it (never a guess between several).
 ---@return string? guid
 ---@return string? why
 function private.FindKnownByName(name)
 	local lower = strlower(name)
-	if strfind(lower, "%-") then
-		for guid, player in pairs(Wanted.db.players) do
-			if type(player.name) == "string" and strlower(player.name) == lower then
-				return guid
+	local hasRealm = strfind(lower, "%-") ~= nil
+	local found, count = nil, 0
+	for guid, player in pairs(Wanted.db.players) do
+		if type(player.name) == "string" and private.KnownHere(guid, player) then
+			local full = strlower(player.name)
+			local nameOnly = strmatch(full, "^([^%-]+)") or full
+			local first = strmatch(nameOnly, "^(%S+)")
+			if full == lower or (not hasRealm and (nameOnly == lower or (not strfind(lower, " ") and first == lower))) then
+				found, count = guid, count + 1
 			end
 		end
-		return nil
 	end
-	local guid, _, why = Wanted.Store:FindPlayerByName(name)
-	if guid or why then
-		return guid, why
+	if count > 1 then
+		return nil, "several players you know are called that; target the one you mean"
 	end
-	if not strfind(name, " ") then
-		local found, count = nil, 0
-		for g, player in pairs(Wanted.db.players) do
-			local first = type(player.name) == "string" and strmatch(strlower(player.name), "^([^%s%-]+)")
-			if first == lower then
-				found, count = g, count + 1
-			end
-		end
-		if count == 1 then
-			return found
-		elseif count > 1 then
-			return nil, "several players share that first name; type the whole name"
-		end
-	end
-	return nil
+	return found
 end
 
 ---Puts a typed player on Kill on Sight. A player Wanted already knows goes on at once; any other waits in

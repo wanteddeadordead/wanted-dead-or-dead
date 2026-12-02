@@ -7666,6 +7666,14 @@ end)()
 	check(ns.Enemies:AddKoSByName("Camper Carl") == "waiting" and not ns.Enemies:IsKoS("Player-9-FAKE1") and not ns.Enemies:IsKoS("Player-9-FAKE2"), "two peer-made GUIDs under one name: the name waits, neither is marked")
 	ns.Enemies:RemovePending("camper carl")
 	ns.db.players["Player-9-FAKE1"], ns.db.players["Player-9-FAKE2"] = nil, nil
+	-- A peer named a real GUID before the game did; the game's name wins, so the peer's name matches nobody
+	ns.Enemies:OnSharedSighting({ g = "Player-9-INNOCENT", n = "Ganker Bob", c = "MAGE", l = 20, z = "The Barrens", m = 10, x = 50, y = 40 }, "Some Friend")
+	ns.db.names["Player-9-INNOCENT"] = { n = "Innocent Carol" }
+	check(ns.Enemies:AddKoSByName("Ganker Bob") == "waiting" and not ns.Enemies:IsKoS("Player-9-INNOCENT"), "a peer's name for a GUID the game names otherwise matches nobody")
+	check(ns.Enemies:AddKoSByName("Innocent Carol") == "now" and ns.Enemies:IsKoS("Player-9-INNOCENT"), "the game's own name does")
+	ns.Enemies:SetKoS("Player-9-INNOCENT", "Innocent Carol", false)
+	ns.Enemies:RemovePending("ganker bob")
+	ns.db.names["Player-9-INNOCENT"], ns.db.players["Player-9-INNOCENT"] = nil, nil
 	-- Waiting, then the real player is seen by this client
 	check(next(ns.db.kosPending) ~= nil, "a waiting name is held")
 	ns.Enemies:AddKoSByName("Notyet Typed", "owes me gold")

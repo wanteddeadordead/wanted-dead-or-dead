@@ -402,6 +402,7 @@ function private.BuildSharing(column)
 
 	column:Section("Display")
 	private.Switch(column, Detect, "mapPins", "Show enemies on the world map", "Recent sightings, yours and shared, drawn on the world map for the last 30 minutes. Also in the map's own filter menu.", function() Wanted.MapPins:Refresh() end)
+	private.Switch(column, Detect, "tooltipRecord", "Show my record on enemy tooltips", "Mousing over an enemy player adds your wins and losses against them and where they were last seen before this meeting.")
 	private.minimap = W:Switch(content, function(checked)
 		Wanted.db.settings.minimap.hide = not checked
 		Wanted.Minimap:Update()

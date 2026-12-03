@@ -422,6 +422,8 @@ pixels (-50 to 50), `scale` 0.6 to 1.6, and whether the badge and the number sho
 `{ anchor, x, y, scale }` for the label at the target frame (`above`, `below`, `left` or `right`). Values out of range
 are held to their limits when read. A new key with defaults: no migration.
 
+`WantedDB.settings.detect.tooltipRecord` (from 1.34.0, default on): the "Wins: N  Losses: M" and "Last seen" lines on an enemy player's tooltip (`Enemies`). A new key filled in at load: no migration.
+
 `WantedDB.settings.lastPage` (from 1.5.0) is the window's page when it was last open; the window opens on Home when it's
 unset or that page is switched off. A new setting: no migration.
 

@@ -132,6 +132,7 @@ local DEFAULTS = {
 			share = true, -- tell other Wanted users about enemies seen
 			sharedAlerts = true, -- alert when others see a Kill on Sight or bounty target
 			mapPins = true,
+			tooltipRecord = true, -- your wins and losses against an enemy, and where they were last seen, on their tooltip (Enemies)
 			deathCard = true, -- a card naming who killed you, with Kill on Sight, Post a bounty and their file (DeathCard)
 			deathCardPos = nil,
 			targetWarn = true, -- warning while an enemy has you targeted

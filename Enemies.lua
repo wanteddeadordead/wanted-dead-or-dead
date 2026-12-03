@@ -135,6 +135,9 @@ function Enemies:OnEnable()
 	-- A recap from before a /reload is an old death's, not the next one's
 	private.lastRecapId = private.RecapId()
 	C_Timer.NewTicker(SCAN_SECONDS, Wanted:Timed("Enemies scan", private.Tick))
+	if TooltipDataProcessor and Enum and Enum.TooltipDataType then
+		TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, private.OnTooltipUnit)
+	end
 end
 
 function Enemies:Status()
@@ -373,6 +376,12 @@ function private.Scan(unit)
 	local isNew = not entry
 	if isNew then
 		entry = { guid = guid, firstSeen = now, detected = GetServerTime() }
+		-- The sighting before this meeting, kept before the saved record is overwritten below (the tooltip's "Last seen")
+		local before, beforeStats = Store:GetPlayer(guid), Enemies:GetStats(guid)
+		local at = before and before.lastSeen or beforeStats and beforeStats.last
+		if at then
+			entry.prev = { t = at, zone = before and before.zone, x = before and before.x, y = before and before.y }
+		end
 		private.nearby[guid] = entry
 	end
 	entry.name = name
@@ -1398,6 +1407,80 @@ function Enemies:GetNemeses()
 	end
 	return { killedYou = Describe("killedYou"), youKilled = Describe("youKilled"), fought = Describe("fought") }
 end
+
+-- ============================================================================
+-- Tooltip
+-- ============================================================================
+
+local WIN_COLOR, LOSS_COLOR = "ff40e040", "ffff4040"
+
+---The two tooltip lines for an enemy's record: your wins and losses against them, and where they were last seen.
+---A pure function of the record, for the tooltip hook. Zone text can come from a peer's sighting, so it's cleaned here
+---too (no control characters or "|").
+---@param record { wins: number?, losses: number?, lastSeen: number?, zone: string?, x: number?, y: number? }
+---@param now number server time
+---@return string? record "Wins: 2  Losses: 0", nil when both are 0
+---@return string? seen "Last seen 5d ago in Valley of Strength (40, 71)", nil with no earlier sighting
+function Enemies:RecordLines(record, now)
+	local wins, losses = tonumber(record.wins) or 0, tonumber(record.losses) or 0
+	local counts
+	if wins > 0 or losses > 0 then
+		counts = format("Wins: |c%s%d|r  Losses: |c%s%d|r", WIN_COLOR, floor(wins), LOSS_COLOR, floor(losses))
+	end
+	local seen
+	if type(record.lastSeen) == "number" and record.lastSeen == record.lastSeen then
+		seen = "Last seen "..Wanted.Theme:Ago(now - record.lastSeen)
+		local zone = Store:CleanName(record.zone)
+		if zone then
+			seen = seen.." in "..zone
+			if private.Percent(record.x) and private.Percent(record.y) then
+				seen = format("%s (%d, %d)", seen, floor(record.x + 0.5), floor(record.y + 0.5))
+			end
+		end
+	end
+	return counts, seen
+end
+
+function private.OnTooltipUnit(tooltip)
+	if tooltip ~= GameTooltip or not private.Settings().tooltipRecord or not TooltipUtil or not TooltipUtil.GetDisplayedUnit or Wanted:InInstance() then
+		return
+	end
+	local _, unit = TooltipUtil.GetDisplayedUnit(tooltip)
+	-- The game can hand over a secret unit token, which UnitIsPlayer refuses from addon code
+	if not unit or (issecretvalue and issecretvalue(unit)) or not private.Readable(UnitIsPlayer(unit)) or not private.Readable(UnitIsEnemy("player", unit)) then
+		return
+	end
+	local name = private.Readable(GetUnitName(unit, true))
+	local guid = private.Readable(UnitGUID(unit))
+	if not name or not guid then
+		return
+	end
+	local faction = private.Readable(UnitFactionGroup(unit))
+	if faction and faction == private.playerFaction then
+		return
+	end
+	local stats = Enemies:GetStats(guid)
+	-- The sighting before this meeting: the nearby entry holds it, since the scan this hover causes has already
+	-- stamped the saved record with now (or will, depending on which runs first)
+	local entry = private.nearby[guid]
+	local prev = entry and entry.prev
+	if not entry then
+		local player = Store:GetPlayer(guid)
+		prev = player and player.lastSeen and { t = player.lastSeen, zone = player.zone, x = player.x, y = player.y } or nil
+	end
+	local counts, seen = Enemies:RecordLines({
+		wins = stats and stats.wins, losses = stats and stats.losses,
+		lastSeen = prev and prev.t, zone = prev and prev.zone, x = prev and prev.x, y = prev and prev.y,
+	}, GetServerTime())
+	if counts then
+		tooltip:AddLine(counts, 1, 1, 1)
+	end
+	if seen then
+		tooltip:AddLine(seen, 0.7, 0.7, 0.7)
+	end
+end
+
+
 
 -- ============================================================================
 -- Sharing

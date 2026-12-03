@@ -1011,6 +1011,25 @@ check(type(partyDeath.nearF) == "number", "a party member's kill carries a censu
 ns.Enemies:OnSharedSighting({ g = "Player-9-OTHER", n = "Sneaky Pete", c = "MAGE", l = 20, z = "The Barrens", m = 10, x = 50, y = 40 }, "Some Friend")
 check(ns.Store:GetPlayer("Player-9-OTHER").name == "Sneaky Pete", "shared sighting stored")
 check(#ns.Enemies:GetLastHour() >= 2, "last hour lists both")
+-- The enemy tooltip's record lines: wins and losses coloured, and where they were last seen
+do
+	local now = 1000000
+	local function lines(r) local c, l = ns.Enemies:RecordLines(r, now) return c and c:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""), l end
+	local c, l = lines({ wins = 2, losses = 0, lastSeen = now - 5 * 86400, zone = "Valley of Strength, Orgrimmar", x = 40.2, y = 70.6 })
+	check(c == "Wins: 2  Losses: 0" and l == "Last seen 5d ago in Valley of Strength, Orgrimmar (40, 71)", "wins only, with coordinates: "..tostring(c).." / "..tostring(l))
+	c, l = lines({ wins = 0, losses = 3, lastSeen = now - 7200, zone = "The Barrens" })
+	check(c == "Wins: 0  Losses: 3" and l == "Last seen 2h ago in The Barrens", "losses only, no coordinates: "..tostring(l))
+	c, l = lines({ wins = 1, losses = 4, lastSeen = now - 300, zone = "Ashenvale", x = 5, y = nil })
+	check(c == "Wins: 1  Losses: 4" and l == "Last seen 5m ago in Ashenvale", "one coordinate is none")
+	c, l = lines({ wins = 0, losses = 0 })
+	check(c == nil and l == nil, "no record, no lines")
+	c, l = lines({ lastSeen = now - 60 })
+	check(c == nil and l == "Last seen 1m ago", "seen but no zone: "..tostring(l))
+	local raw = ns.Enemies:RecordLines({ wins = 2, losses = 1 }, now)
+	check(raw:find("|cff40e040" .. "2|r", 1, true) and raw:find("|cffff4040" .. "1|r", 1, true), "wins green, losses red")
+	c, l = lines({ lastSeen = now - 100, zone = "Evil|cffff0000Red|r|Hitem:1|h\nZone", x = 1, y = 2 })
+	check(l == "Last seen 1m ago in Evilcffff0000Redr" .. "Hitem:1hZone (1, 2)", "hostile zone text carries no |: "..tostring(l))
+end
 -- A peer's name with a newline must never become a second macro line on a Nearby row: a click would run it
 ns.Enemies:OnSharedSighting({ g = "Player-9-EVIL", n = "Evil Name\n/run Pwned=1\r/run Pwned=2|cff", c = "MAGE", l = 20, z = "The Barrens", m = 10, x = 50, y = 41 }, "Some Friend")
 check(ns.Store:GetPlayer("Player-9-EVIL").name == "Evil Name/run Pwned=1/run Pwned=2cff", "shared name loses control characters and |")

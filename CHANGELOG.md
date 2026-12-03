@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Mousing over an enemy player now adds two lines to their tooltip: your wins and losses against them, and where and how long ago you last saw them (the sighting before this meeting). Settings, Sharing and display: Show my record on enemy tooltips. Untested in game.
 - You can put a player on Kill on Sight by typing their name. On Enemies, under Kill on Sight, the Add a name box takes a name, Name-Realm if you need the realm, and an optional reason. Or type /wanted kos Name, or /wanted kos Name - reason. A name is one or two words of letters, 2 to 12 letters each. A player Wanted already knows goes on Kill on Sight at once (a first name alone works when exactly one known player has it). Any other name needs the first and last name, waits, shown in the list as Not seen yet with a Remove button, and goes on Kill on Sight the first time you see that player yourself. A sighting another Wanted user shares never does it, and a name nobody sees in 30 days is dropped. When your guild uses Guild Kill on Sight and your rank can add to it, you are asked whether to add a known player to the guild's list too, with the officer review if the guild uses it. Untested in game.
 
 ## [1.33.0] - 2026-11-29

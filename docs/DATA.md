@@ -422,6 +422,11 @@ pixels (-50 to 50), `scale` 0.6 to 1.6, and whether the badge and the number sho
 `{ anchor, x, y, scale }` for the label at the target frame (`above`, `below`, `left` or `right`). Values out of range
 are held to their limits when read. A new key with defaults: no migration.
 
+`WantedDB.players[guid].prevSeen`, `prevZone`, `prevMapId`, `prevX`, `prevY` (from 1.34.0, optional, no default): the visit before the
+current one, for the enemy tooltip's "Last seen". A sighting (`Store:UpdatePlayer`, own or a peer's) arriving more than
+`Store.VISIT_GAP_SECONDS` (600) after `lastSeen` first copies `lastSeen`, `zone`, `mapId`, `x` and `y` into these; a sighting inside the gap leaves them
+alone. Absent until a player has been seen on two visits. A new optional field: no migration.
+
 `WantedDB.settings.detect.tooltipRecord` (from 1.34.0, default on): the "Wins: N  Losses: M" and "Last seen" lines on an enemy player's tooltip (`Enemies`). A new key filled in at load: no migration.
 
 `WantedDB.settings.lastPage` (from 1.5.0) is the window's page when it was last open; the window opens on Home when it's

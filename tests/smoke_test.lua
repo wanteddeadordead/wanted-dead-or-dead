@@ -1019,16 +1019,44 @@ do
 	check(c == "Wins: 2  Losses: 0" and l == "Last seen 5d ago in Valley of Strength, Orgrimmar (40, 71)", "wins only, with coordinates: "..tostring(c).." / "..tostring(l))
 	c, l = lines({ wins = 0, losses = 3, lastSeen = now - 7200, zone = "The Barrens" })
 	check(c == "Wins: 0  Losses: 3" and l == "Last seen 2h ago in The Barrens", "losses only, no coordinates: "..tostring(l))
-	c, l = lines({ wins = 1, losses = 4, lastSeen = now - 300, zone = "Ashenvale", x = 5, y = nil })
-	check(c == "Wins: 1  Losses: 4" and l == "Last seen 5m ago in Ashenvale", "one coordinate is none")
+	c, l = lines({ wins = 1, losses = 4, lastSeen = now - 660, zone = "Ashenvale", x = 5, y = nil })
+	check(c == "Wins: 1  Losses: 4" and l == "Last seen 11m ago in Ashenvale", "one coordinate is none")
 	c, l = lines({ wins = 0, losses = 0 })
 	check(c == nil and l == nil, "no record, no lines")
-	c, l = lines({ lastSeen = now - 60 })
-	check(c == nil and l == "Last seen 1m ago", "seen but no zone: "..tostring(l))
+	c, l = lines({ lastSeen = now - 660 })
+	check(c == nil and l == "Last seen 11m ago", "seen but no zone: "..tostring(l))
 	local raw = ns.Enemies:RecordLines({ wins = 2, losses = 1 }, now)
 	check(raw:find("|cff40e040" .. "2|r", 1, true) and raw:find("|cffff4040" .. "1|r", 1, true), "wins green, losses red")
-	c, l = lines({ lastSeen = now - 100, zone = "Evil|cffff0000Red|r|Hitem:1|h\nZone", x = 1, y = 2 })
-	check(l == "Last seen 1m ago in Evilcffff0000Redr" .. "Hitem:1hZone (1, 2)", "hostile zone text carries no |: "..tostring(l))
+	c, l = lines({ lastSeen = now - 700, zone = "Evil|cffff0000Red|r|Hitem:1|h\nZone", x = 1, y = 2 })
+	check(l == "Last seen 11m ago in Evilcffff0000Redr" .. "Hitem:1hZone (1, 2)", "hostile zone text carries no |: "..tostring(l))
+end
+-- Visits: sightings less than 10 minutes apart are one visit; "Last seen" is the visit before the current one
+do
+	local realServerTime = GetServerTime
+	local t0 = 1800000000
+	local clock = t0
+	GetServerTime = function() return clock end
+	local S, E, g = ns.Store, ns.Enemies, "Player-9-VISIT"
+	local function prevLine() local p = S:PreviousVisit(S:GetPlayer(g), clock) return p and select(2, E:RecordLines({ lastSeen = p.t, zone = p.zone, x = p.x, y = p.y }, clock)) end
+	S:UpdatePlayer(g, { name = "Visitor", zone = "Ashenvale", x = 10, y = 20 })
+	check(prevLine() == nil, "a first sighting has no previous visit")
+	clock = t0 + 300
+	S:UpdatePlayer(g, { zone = "The Barrens", x = 30, y = 40 })
+	check(prevLine() == nil, "a sighting 5 minutes later is the same visit")
+	clock = t0 + 300 + 660
+	check(prevLine() == "Last seen 11m ago in The Barrens (30, 40)", "before the new sighting is written, the old one already reads as the previous visit: "..tostring(prevLine()))
+	S:UpdatePlayer(g, { zone = "Duskwood", x = 50, y = 60 })
+	check(prevLine() == "Last seen 11m ago in The Barrens (30, 40)", "a sighting 11 minutes later: the earlier visit shows, got "..tostring(prevLine()))
+	clock = clock + 120
+	ns.Enemies:OnSharedSighting({ g = g, n = "Visitor", z = "Westfall", x = 70, y = 80 }, "Some Friend")
+	check(prevLine() == "Last seen 13m ago in The Barrens (30, 40)" and S:GetPlayer(g).zone == "Westfall", "a peer's sighting 2 minutes later leaves the previous visit: "..tostring(prevLine()))
+	clock = clock + 700
+	ns.Enemies:OnSharedSighting({ g = g, n = "Visitor", z = "Ashenvale", x = 1, y = 2 }, "Some Friend")
+	check(S:GetPlayer(g).prevZone == "Westfall" and S:GetPlayer(g).prevSeen == clock - 700, "a peer's sighting after the gap starts a new visit")
+	GetServerTime = realServerTime
+	-- Leave nothing behind for the checks that count players and sightings
+	ns.db.players[g] = nil
+	for i, sighting in pairs(ns.db.sightings) do if sighting.guid == g then ns.db.sightings[i] = nil end end
 end
 -- A peer's name with a newline must never become a second macro line on a Nearby row: a click would run it
 ns.Enemies:OnSharedSighting({ g = "Player-9-EVIL", n = "Evil Name\n/run Pwned=1\r/run Pwned=2|cff", c = "MAGE", l = 20, z = "The Barrens", m = 10, x = 50, y = 41 }, "Some Friend")

@@ -1608,6 +1608,10 @@ function Store:UpdatePlayer(guid, info, seen)
 		player = {}
 		players[guid] = player
 	end
+	-- A new visit (a sighting more than VISIT_GAP_SECONDS after the last) keeps the last one as the previous visit
+	if seen ~= false then
+		Store:RollVisit(player, GetServerTime())
+	end
 	for key, value in pairs(info) do
 		if key == "name" then
 			value = Store:CleanName(value) or player.name
@@ -1616,6 +1620,38 @@ function Store:UpdatePlayer(guid, info, seen)
 	end
 	if seen ~= false then
 		player.lastSeen = GetServerTime()
+	end
+end
+
+-- Sightings closer together than this are one visit; the tooltip's "Last seen" is the visit before the current one
+Store.VISIT_GAP_SECONDS = 600
+
+---The visit before the current one: { t, zone, mapId, x, y } or nil. A saved lastSeen older than the gap is the
+---previous visit already (the sighting that would roll it hasn't arrived yet); otherwise the saved prev* fields are.
+---@param player table?
+---@param now number server time
+---@return table?
+function Store:PreviousVisit(player, now)
+	if not player then
+		return nil
+	end
+	if type(player.lastSeen) == "number" and now - player.lastSeen > Store.VISIT_GAP_SECONDS then
+		return { t = player.lastSeen, zone = player.zone, mapId = player.mapId, x = player.x, y = player.y }
+	end
+	if type(player.prevSeen) == "number" then
+		return { t = player.prevSeen, zone = player.prevZone, mapId = player.prevMapId, x = player.prevX, y = player.prevY }
+	end
+	return nil
+end
+
+---Called as a sighting arrives, before it is written: when the last one is over the gap old, it becomes the previous
+---visit. A sighting inside the gap leaves the previous visit alone.
+---@param player table
+---@param now number server time
+function Store:RollVisit(player, now)
+	local at = player.lastSeen
+	if type(at) == "number" and now - at > Store.VISIT_GAP_SECONDS then
+		player.prevSeen, player.prevZone, player.prevMapId, player.prevX, player.prevY = at, player.zone, player.mapId, player.x, player.y
 	end
 end
 
